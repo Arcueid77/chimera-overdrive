@@ -9,6 +9,10 @@ import { agents, claudeRetentionDays, directory, executable, isDirectory, previe
 
 const running = new Set(["starting", "running", "waiting"]);
 const executors = { claude: runClaude, codex: runCodex };
+const resumeArgs = {
+  claude: ["--resume"], codex: ["resume"], opencode: ["--session"], agy: ["--conversation"],
+  gemini: ["--resume"], kimi: ["--session"],
+};
 
 export class Workbench {
   #scan;
@@ -280,9 +284,8 @@ export class Workbench {
     if (!cli) throw new Error("未发现该 Agent 的 CLI。");
     const cwd = this.knownProject(entry?.cwd || input.cwd);
     if (!isDirectory(cwd)) throw new Error("原目录当前不可用。");
-    const flags = { claude: ["--resume"], codex: ["resume"], opencode: ["--session"], agy: ["--conversation"], gemini: ["--resume"] };
     const settings = agent === "claude" ? ["--settings", JSON.stringify({ cleanupPeriodDays: claudeRetentionDays })] : [];
-    const argv = [...cli.args, ...settings, ...(entry ? [...flags[agent], entry.nativeId] : [])];
+    const argv = [...cli.args, ...settings, ...(entry ? [...resumeArgs[agent], entry.nativeId] : [])];
     const quote = (item) => "'" + String(item).replace(/'/g, "''") + "'";
     const lines = ["Set-Location -LiteralPath " + quote(cwd)];
     if (entry && (agent === "claude" || agent === "codex")) {

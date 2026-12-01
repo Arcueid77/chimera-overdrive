@@ -9,12 +9,13 @@ export const agents = {
   opencode: { name: "OpenCode", glyph: "{ }", color: "blue" },
   agy: { name: "Antigravity", glyph: "✦", color: "purple" },
   gemini: { name: "Gemini CLI", glyph: "◇", color: "violet" },
+  kimi: { name: "Kimi Code", glyph: "◐", color: "blue" },
 };
 
 export const home = homedir();
 export const claudeRetentionDays = 36_500;
 const win = process.platform === "win32";
-const names = { claude: "claude", codex: "codex", opencode: "opencode", agy: "agy", gemini: "gemini" };
+const names = { claude: "claude", codex: "codex", opencode: "opencode", agy: "agy", gemini: "gemini", kimi: "kimi" };
 
 export function identity(value) {
   return createHash("sha256").update(value).digest("hex").slice(0, 24);
@@ -76,6 +77,7 @@ export function executable(agent) {
       path.join(npmRoot, "opencode-ai", "node_modules", "opencode-windows-" + platformArch, "bin", cli)],
     agy: [path.join(process.env.LOCALAPPDATA || home, "agy", "bin", cli)],
     gemini: [],
+    kimi: [path.join(home, ".kimi-code", "bin", cli)],
   };
   const explicit = process.env["AGENT_WORKBENCH_" + agent.toUpperCase() + "_EXECUTABLE"];
   const found = [explicit, ...known[agent], path.join(home, ".local", "bin", cli), namedFile(cli)]
@@ -84,7 +86,11 @@ export function executable(agent) {
 
   // npm's PowerShell and cmd shims route to the same JavaScript entry point.
   // Run that entry point directly so a prompt or filename never enters a shell.
-  const npmEntry = { codex: "@openai/codex/bin/codex.js", gemini: "@google/gemini-cli/dist/index.js" }[agent];
+  const npmEntry = {
+    codex: "@openai/codex/bin/codex.js",
+    gemini: "@google/gemini-cli/dist/index.js",
+    kimi: "@moonshot-ai/kimi-code/dist/main.mjs",
+  }[agent];
   const js = npmEntry && path.join(npmRoot, npmEntry);
   const node = namedFile("node" + suffix);
   return node && js && existsSync(js) ? { command: node, args: [js] } : null;
