@@ -11,6 +11,7 @@ export const agents = {
   gemini: { name: "Gemini CLI", glyph: "◇", color: "violet" },
   kimi: { name: "Kimi Code", glyph: "◐", color: "blue" },
   minimax: { name: "MiniMax Code", glyph: "M", color: "copper" },
+  copilot: { name: "GitHub Copilot", glyph: "⊙", color: "jade" },
 };
 
 export const home = homedir();
@@ -19,7 +20,7 @@ const win = process.platform === "win32";
 export const windowsPowerShell = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
 const names = {
   claude: "claude", codex: "codex", opencode: "opencode", agy: "agy", gemini: "gemini", kimi: "kimi",
-  minimax: "mcode",
+  minimax: "mcode", copilot: "copilot",
 };
 
 export function identity(value) {
@@ -84,6 +85,11 @@ export function executable(agent) {
     gemini: [],
     kimi: [path.join(home, ".kimi-code", "bin", cli)],
     minimax: [],
+    copilot: win ? [
+      path.join(process.env.LOCALAPPDATA || home, "Microsoft", "WinGet", "Links", cli),
+      path.join(process.env.LOCALAPPDATA || home, "Microsoft", "WinGet", "Packages",
+        "GitHub.Copilot_Microsoft.Winget.Source_8wekyb3d8bbwe", cli),
+    ] : [],
   };
   const explicit = process.env["AGENT_WORKBENCH_" + agent.toUpperCase() + "_EXECUTABLE"];
   const found = [explicit, ...known[agent], path.join(home, ".local", "bin", cli), namedFile(cli)]
@@ -97,6 +103,7 @@ export function executable(agent) {
     gemini: "@google/gemini-cli/dist/index.js",
     kimi: "@moonshot-ai/kimi-code/dist/main.mjs",
     minimax: "@minimax-ai/code/cli.js",
+    copilot: "@github/copilot/npm-loader.js",
   }[agent];
   const js = npmEntry && path.join(npmRoot, npmEntry);
   const node = namedFile("node" + suffix);

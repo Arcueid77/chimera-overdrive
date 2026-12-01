@@ -1,7 +1,10 @@
 import { RpcError, RpcProcess } from "../rpc.mjs";
 import { agents, executable, home, isDirectory, previewText } from "../system.mjs";
 
-const args = { opencode: ["acp"], agy: ["acp"], gemini: ["--acp"], kimi: ["acp"], minimax: ["acp"] };
+const args = {
+  opencode: ["acp"], agy: ["acp"], gemini: ["--acp"],
+  kimi: ["acp"], minimax: ["acp"], copilot: ["--acp"],
+};
 export const acpAgents = Object.keys(args);
 
 async function attach(agent, options = {}) {

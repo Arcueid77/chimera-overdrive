@@ -10,7 +10,7 @@ const running = new Set(["starting", "running", "waiting"]);
 const executors = { claude: runClaude, codex: runCodex };
 const resumeArgs = {
   claude: ["--resume"], codex: ["resume"], opencode: ["--session"], agy: ["--conversation"],
-  gemini: ["--resume"], kimi: ["--session"], minimax: ["--session"],
+  gemini: ["--resume"], kimi: ["--session"], minimax: ["--session"], copilot: ["--resume"],
 };
 
 export class Workbench {
