@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'">
+  <title>会话工作台</title>
+  <link rel="stylesheet" href="workspace.css">
+  <script defer src="../node_modules/markdown-it/dist/browser/markdown-it.umd.min.js"></script>
+  <script defer src="workspace.js"></script>
+</head>
+<body>
+  <div class="workspace">
+    <aside class="sidebar" aria-label="项目与会话">
+      <header class="brand">
+        <img src="../assets/tray.png" alt="">
+        <div class="brand-name">会话工作台</div>
+        <button class="icon sidebar-close" data-action="sidebar" type="button" aria-label="收起项目栏" title="收起项目栏">‹</button>
+      </header>
+      <button class="search-button" type="button" data-action="search">
+        <span class="search-icon" aria-hidden="true"></span><span>搜索项目和会话</span><kbd>Ctrl K</kbd>
+      </button>
+      <div class="project-tools">
+        <span>项目与目录</span><span id="project-count"></span>
+        <select id="engine-filter" aria-label="按 Agent 筛选会话"><option value="all">全部 Agent</option></select>
+        <button type="button" class="icon" data-action="add-directory" title="添加本地目录" aria-label="添加本地目录">＋</button>
+      </div>
+      <nav id="tree" class="tree" aria-label="所有工作目录和会话"></nav>
+      <footer class="sidebar-footer">
+        <button type="button" data-action="sources" class="local-status"><span class="status-dot"></span><span id="source-label">本机工作区</span></button>
+        <button type="button" data-action="connections" class="icon" title="管理供应商连接" aria-label="管理供应商连接">⇄</button>
+        <button type="button" data-action="settings" class="icon" title="设置" aria-label="设置">⚙</button>
+      </footer>
+    </aside>
+    <main class="main">
+      <header class="topbar">
+        <button type="button" class="icon sidebar-open" data-action="sidebar" aria-label="打开项目栏" title="打开项目栏">☰</button>
+        <span class="folder-icon" aria-hidden="true"></span><span id="crumb-project">本机工作区</span><span class="divider" aria-hidden="true">/</span><span id="crumb-thread">会话</span>
+        <div id="current-actions" class="toolbar">
+          <button type="button" data-action="project-prefs" class="quiet">项目偏好</button>
+          <button type="button" data-action="terminal" class="quiet">在终端打开 <span aria-hidden="true">↗</span></button>
+        </div>
+      </header>
+      <div id="empty" class="empty">
+        <div class="empty-copy">
+          <img src="../assets/tray.png" alt="">
+          <h1>从本机项目继续</h1>
+          <p>在左栏打开一条会话，或选择目录旁的「＋」新建。</p>
+          <button class="secondary" type="button" data-action="add-directory">添加工作目录</button>
+        </div>
+      </div>
+      <div id="reader" class="reader" hidden>
+        <div class="page">
+          <header class="thread-head"><h1 id="thread-title"></h1><div id="thread-meta" class="thread-meta"></div></header>
+          <div id="history"></div>
+          <div id="live"></div>
+        </div>
+      </div>
+      <div class="composer-area" id="composer-area" hidden>
+        <div class="composer">
+          <label class="visually-hidden" for="message">发送消息</label>
+          <textarea id="message" placeholder="继续这个会话…" rows="2"></textarea>
+          <div class="compose-bar">
+            <span id="composer-engine" class="composer-engine"></span>
+            <button id="composer-connection" class="quiet connection" type="button" data-action="connection"></button>
+            <span id="send-status" class="send-status" aria-live="polite">Enter 发送</span>
+            <button id="send" type="button" class="send" data-action="send" aria-label="发送消息" title="发送消息">↑</button>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+  <dialog id="dialog" aria-labelledby="dialog-title">
+    <div class="dialog-head">
+      <h2 id="dialog-title"></h2>
+      <button type="button" class="icon" data-action="close-dialog" aria-label="关闭">×</button>
+    </div>
+    <div id="dialog-body"></div>
+  </dialog>
+  <div id="notice" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

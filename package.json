@@ -1,0 +1,24 @@
+{
+  "name": "agent-workbench",
+  "productName": "会话工作台",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Windows 桌面端的本机多 Agent 项目与会话工作台",
+  "author": "Agent Workbench",
+  "main": "src/main.mjs",
+  "scripts": {
+    "start": "electron .",
+    "check": "node scripts/check.mjs",
+    "pack:win": "node scripts/package.mjs"
+  },
+  "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "0.3.333",
+    "markdown-it": "15.0.3",
+    "toml": "5.0.1"
+  },
+  "devDependencies": {
+    "@electron/packager": "20.3.1",
+    "electron": "45.5.0"
+  }
+}
