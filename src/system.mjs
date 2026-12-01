@@ -10,12 +10,17 @@ export const agents = {
   agy: { name: "Antigravity", glyph: "✦", color: "purple" },
   gemini: { name: "Gemini CLI", glyph: "◇", color: "violet" },
   kimi: { name: "Kimi Code", glyph: "◐", color: "blue" },
+  minimax: { name: "MiniMax Code", glyph: "M", color: "copper" },
 };
 
 export const home = homedir();
 export const claudeRetentionDays = 36_500;
 const win = process.platform === "win32";
-const names = { claude: "claude", codex: "codex", opencode: "opencode", agy: "agy", gemini: "gemini", kimi: "kimi" };
+export const windowsPowerShell = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+const names = {
+  claude: "claude", codex: "codex", opencode: "opencode", agy: "agy", gemini: "gemini", kimi: "kimi",
+  minimax: "mcode",
+};
 
 export function identity(value) {
   return createHash("sha256").update(value).digest("hex").slice(0, 24);
@@ -78,6 +83,7 @@ export function executable(agent) {
     agy: [path.join(process.env.LOCALAPPDATA || home, "agy", "bin", cli)],
     gemini: [],
     kimi: [path.join(home, ".kimi-code", "bin", cli)],
+    minimax: [],
   };
   const explicit = process.env["AGENT_WORKBENCH_" + agent.toUpperCase() + "_EXECUTABLE"];
   const found = [explicit, ...known[agent], path.join(home, ".local", "bin", cli), namedFile(cli)]
@@ -90,10 +96,20 @@ export function executable(agent) {
     codex: "@openai/codex/bin/codex.js",
     gemini: "@google/gemini-cli/dist/index.js",
     kimi: "@moonshot-ai/kimi-code/dist/main.mjs",
+    minimax: "@minimax-ai/code/cli.js",
   }[agent];
   const js = npmEntry && path.join(npmRoot, npmEntry);
   const node = namedFile("node" + suffix);
-  return node && js && existsSync(js) ? { command: node, args: [js] } : null;
+  if (node && js && existsSync(js)) return { command: node, args: [js] };
+
+  if (win && agent === "minimax") {
+    // The Windows installer selects the current MiniMax release through its PowerShell launcher.
+    const launcher = namedFile("mcode.ps1") || path.join(home, ".minimax-code", "mcode.ps1");
+    if (existsSync(launcher) && existsSync(windowsPowerShell)) {
+      return { command: windowsPowerShell, args: ["-NoLogo", "-NoProfile", "-NonInteractive", "-File", launcher] };
+    }
+  }
+  return null;
 }
 
 export function uniqueHomes(...items) {

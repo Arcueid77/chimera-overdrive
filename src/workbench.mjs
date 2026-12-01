@@ -1,17 +1,16 @@
 import { randomUUID } from "node:crypto";
-import path from "node:path";
 import { spawn } from "node:child_process";
 import { SessionCatalog, groupProjects, readAntigravityIndex, readHistory } from "./history.mjs";
 import { acpAgents, listAcp, readAcp, runAcp } from "./adapters/acp.mjs";
 import { runClaude } from "./adapters/claude.mjs";
 import { runCodex } from "./adapters/codex.mjs";
-import { agents, claudeRetentionDays, directory, executable, isDirectory, previewText, projectId, safeError } from "./system.mjs";
+import { agents, claudeRetentionDays, directory, executable, isDirectory, previewText, projectId, safeError, windowsPowerShell } from "./system.mjs";
 
 const running = new Set(["starting", "running", "waiting"]);
 const executors = { claude: runClaude, codex: runCodex };
 const resumeArgs = {
   claude: ["--resume"], codex: ["resume"], opencode: ["--session"], agy: ["--conversation"],
-  gemini: ["--resume"], kimi: ["--session"],
+  gemini: ["--resume"], kimi: ["--session"], minimax: ["--session"],
 };
 
 export class Workbench {
@@ -293,8 +292,7 @@ export class Workbench {
     }
     lines.push("& " + [cli.command, ...argv].map(quote).join(" "));
     const encoded = Buffer.from(lines.join("\r\n"), "utf16le").toString("base64");
-    const ps = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-    const child = spawn(ps, ["-NoLogo", "-NoExit", "-EncodedCommand", encoded], {
+    const child = spawn(windowsPowerShell, ["-NoLogo", "-NoExit", "-EncodedCommand", encoded], {
       detached: true, stdio: "ignore", windowsHide: false, shell: false, cwd,
     });
     child.on("error", () => this.publish("error", "打开终端失败。"));
