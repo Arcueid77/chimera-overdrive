@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { Preferences, ccSwitchEntries, importCcSwitch } from "./preferences.mjs";
 import { Workbench } from "./workbench.mjs";
+import { previewReference, resolveReference, saveClipboardImage, verifyAttachments } from "./content.mjs";
 import { isDirectory, safeError } from "./system.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -56,6 +57,7 @@ function trayMenu() {
   if (!tray) return;
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: "打开会话工作台", click: present },
+    { label: "任务与审批", click: () => { present(); publish("tasks", null); } },
     { label: "关闭窗口时留在托盘", type: "checkbox", checked: preferences.tray,
       click: (menuItem) => {
         void preferences.settings({ closeToTray: menuItem.checked }).then(() => {
@@ -113,7 +115,28 @@ function bindActions() {
   register("list", () => workbench.snapshot());
   register("refresh", () => workbench.refresh());
   register("history", (input) => workbench.history(input.key, input.before));
+  register("search-messages", (input) => workbench.searchMessages(input));
+  register("cancel-search", (input) => workbench.cancelSearch(input.request));
+  register("history-match", (input) => workbench.historyMatch(input));
+  register("attach-files", async () => {
+    const result = await dialog.showOpenDialog(window, { title: "附加本机文件", properties: ["openFile", "multiSelections"] });
+    return result.canceled ? [] : verifyAttachments(result.filePaths);
+  });
+  register("dropped-files", (input) => verifyAttachments(input.paths));
+  register("clipboard-image", (input) => saveClipboardImage(app.getPath("userData"), input));
+  register("open-reference", async (input) => {
+    const cwd = workbench.catalog.get(input.key)?.cwd || (input.cwd ? workbench.knownProject(input.cwd) : "");
+    const reference = resolveReference(input.href, cwd);
+    if (reference.kind === "web") { await shell.openExternal(reference.url); return null; }
+    return previewReference(reference);
+  });
+  register("reveal-reference", (input) => {
+    const reference = resolveReference(input.path);
+    if (reference.kind !== "file") throw new Error("请选择本机文件。");
+    shell.showItemInFolder(reference.path);
+  });
   register("send", (input) => workbench.send(input));
+  register("retry", (input) => workbench.retry(input));
   register("stop", (input) => workbench.stop(input.id));
   register("approve", (input) => workbench.approve(input.id, input.approval, input.answer));
   register("add-directory", async () => {
@@ -129,13 +152,44 @@ function bindActions() {
     publish("preferences", preferences.snapshot());
     return preferences.snapshot();
   });
+  register("project-organize", async (input) => {
+    const cwd = workbench.knownProject(input.cwd);
+    if (input.remove === true) await preferences.removeFolder(cwd);
+    if (typeof input.hidden === "boolean") await preferences.hideProject(cwd, input.hidden);
+    publish("catalog", null);
+    return workbench.snapshot();
+  });
+  register("session-organize", async (input) => {
+    if (!workbench.catalog.get(input.key)) throw new Error("无法找回这条会话。");
+    await preferences.sessionView(input.key, input);
+    publish("catalog", null);
+    return workbench.snapshot();
+  });
+  register("dismiss-failure", async (input) => {
+    if (preferences.failures[input.key]?.id === input.id) await preferences.clearFailure(input.key);
+    publish("catalog", null);
+    return workbench.snapshot();
+  });
   register("save-view", (input) => preferences.updateUI(input));
+  register("local-provider", (input) => workbench.localProvider(input));
   register("session-connection", async (input) => {
-    const entry = workbench.catalog.get(input.key);
-    if (!entry) throw new Error("无法找回这条会话。");
-    await preferences.bind(entry, input.connection);
+    await workbench.setSessionConnection(input.key, input.connection);
     publish("preferences", preferences.snapshot());
     return preferences.snapshot();
+  });
+  register("session-execution-mode", async (input) => {
+    const entry = workbench.catalog.get(input.key);
+    if (!entry) throw new Error("无法找回这条会话。");
+    await preferences.bind(entry, preferences.binding(entry), input.executionMode);
+    const snapshot = preferences.snapshot();
+    publish("preferences", snapshot);
+    return snapshot;
+  });
+  register("session-model", async (input) => {
+    await workbench.setSessionModel(input.key, input.modelSelection);
+    const snapshot = preferences.snapshot();
+    publish("preferences", snapshot);
+    return snapshot;
   });
   register("settings", async (input) => {
     await preferences.settings(input);
@@ -175,7 +229,7 @@ function applyAppearance() { nativeTheme.themeSource = preferences.snapshot().ap
 async function boot() {
   preferences = new Preferences(path.join(app.getPath("userData"), "workbench.json"), safeStorage);
   await preferences.load();
-  workbench = new Workbench(preferences, publish);
+  workbench = new Workbench(preferences, publish, app.getVersion());
   applyAppearance();
   bindActions();
   Menu.setApplicationMenu(null);

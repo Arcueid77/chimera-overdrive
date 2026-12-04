@@ -1,9 +1,10 @@
 import path from "node:path";
 import { RpcError, RpcProcess } from "../rpc.mjs";
-import { executable, home, previewText } from "../system.mjs";
+import { inlineImages } from "../content.mjs";
+import { codexEfforts } from "../model-options.mjs";
+import { desktopCodexExecutable, directoryKey, executable, home, previewText } from "../system.mjs";
 
-export async function connectCodex({ cwd = home, runtime = {}, scope, notification, request } = {}) {
-  const cli = executable("codex");
+export async function connectCodex({ cwd = home, runtime = {}, scope, cli = executable("codex"), notification, request } = {}) {
   if (!cli) throw new Error("未发现 Codex CLI。");
   const rpc = new RpcProcess(cli, [...(runtime.args || []), "app-server"], {
     cwd, env: { ...runtime.env, ...(scope ? { CODEX_HOME: scope } : {}) },
@@ -25,6 +26,12 @@ const approvalChoices = [
   { id: "allow", label: "仅允许这次", primary: true },
   { id: "deny", label: "拒绝" },
 ];
+
+const executionPolicies = {
+  "read-only": { sandbox: "read-only", approvalPolicy: "never" },
+  "workspace-write": { sandbox: "workspace-write", approvalPolicy: "on-request" },
+  auto: { sandbox: "workspace-write", approvalPolicy: "never" },
+};
 
 async function handleRequest(context, method, params) {
   if (["item/commandExecution/requestApproval", "item/fileChange/requestApproval"].includes(method)) {
@@ -80,8 +87,30 @@ function codexTool(item) {
   return null;
 }
 
+function unsupportedPaginatedHistory(error) {
+  return error.code === -32601 && error.message === "paginated_threads is not supported yet";
+}
+
+async function configuredProvider(rpc, cwd) {
+  try {
+    const result = await rpc.call("config/read", { cwd, includeLayers: false }, 12000);
+    return result?.config?.model_provider || "openai";
+  } catch (error) {
+    if (error.code !== -32601) throw error;
+  }
+}
+
 export async function runCodex(context) {
   const { entry, cwd, runtime, signal } = context;
+  const selected = context.modelSelection || {};
+  const model = selected.model || runtime.model;
+  const executionPolicy = executionPolicies[context.executionMode];
+  const turnPermissions = executionPolicy && {
+    approvalPolicy: executionPolicy.approvalPolicy,
+    sandboxPolicy: executionPolicy.sandbox === "read-only"
+      ? { type: "readOnly" }
+      : { type: "workspaceWrite", writableRoots: [cwd] },
+  };
   let threadId = entry?.nativeId;
   let turnId = null;
   let prompting = false;
@@ -89,8 +118,9 @@ export async function runCodex(context) {
   const finished = new Promise((resolve) => { complete = resolve; });
   const streamed = new Set();
   const scope = entry?.scope || process.env.CODEX_HOME || path.join(home, ".codex");
-  const rpc = await connectCodex({
-    cwd, runtime, scope,
+  const connection = {
+    cwd, scope, runtime: selected.effort ? { ...runtime,
+      args: [...(runtime.args || []), "-c", "model_reasoning_effort=" + JSON.stringify(selected.effort)] } : runtime,
     notification(method, payload) {
       if (payload.threadId && payload.threadId !== threadId) return;
       if (method === "thread/name/updated" && payload.threadName) context.title(payload.threadName);
@@ -110,7 +140,20 @@ export async function runCodex(context) {
       if (method === "turn/completed" && (!turnId || turnId === payload.turn?.id)) complete(payload.turn);
     },
     request: (method, payload) => handleRequest(context, method, payload),
-  });
+  };
+  const cli = executable("codex");
+  let rpc = await connectCodex({ ...connection, cli });
+  const threadOptions = {
+    cwd, ...executionPolicy,
+    ...(runtime.modelProvider ? { modelProvider: runtime.modelProvider } : {}),
+    ...(model ? { model } : {}),
+  };
+  const resume = async () => {
+    // Otherwise Codex may reuse the provider ID recorded in the saved thread.
+    const modelProvider = runtime.modelProvider || await configuredProvider(rpc, cwd);
+    if (signal.aborted) return;
+    return rpc.call("thread/resume", { ...threadOptions, threadId, excludeTurns: true, modelProvider }, 90000);
+  };
   const stop = () => {
     if (!turnId || rpc.closed) { rpc.dispose(); return; }
     void rpc.call("turn/interrupt", { threadId, turnId }, 5500)
@@ -120,21 +163,55 @@ export async function runCodex(context) {
   signal.addEventListener("abort", stop, { once: true });
   try {
     if (signal.aborted) return;
-    const result = entry
-      ? await rpc.call("thread/resume", { threadId, cwd, excludeTurns: true }, 90000)
-      : await rpc.call("thread/start", { cwd }, 60000);
+    let result;
+    if (entry) {
+      try { result = await resume(); }
+      catch (error) {
+        if (!unsupportedPaginatedHistory(error)) throw error;
+        await rpc.shutdown();
+        if (signal.aborted) return;
+        const desktop = await desktopCodexExecutable();
+        if (!desktop || directoryKey(desktop.command) === directoryKey(cli.command)) throw error;
+        if (signal.aborted) return;
+        rpc = await connectCodex({ ...connection, cli: desktop });
+        if (signal.aborted) return;
+        result = await resume();
+      }
+    } else {
+      result = await rpc.call("thread/start", threadOptions, 60000);
+    }
+    if (signal.aborted) return;
     const actual = result?.thread?.id;
     if (!actual) throw new Error("Codex 没有返回会话 ID。");
     if (entry && actual !== threadId) throw new Error("Codex 返回了不同的会话 ID，发送已停止。");
+    if (runtime.modelProvider && result.modelProvider && result.modelProvider !== runtime.modelProvider) {
+      throw new Error("Codex 未应用所选供应商，发送已停止。");
+    }
     threadId = actual;
     if (!entry) await context.bind(scope, threadId, { file: result.thread.path || "" });
+    context.reportModel?.({ model: result.model, effort: result.reasoningEffort, efforts: codexEfforts });
+    if (signal.aborted) return;
+    const images = await inlineImages(context.attachments);
     if (signal.aborted) return;
     prompting = true;
-    const turn = await rpc.call("turn/start", { threadId, input: [{ type: "text", text: context.prompt, text_elements: [] }] }, 60000);
+    context.dispatched?.();
+    const turn = await rpc.call("turn/start", {
+      threadId, input: [{ type: "text", text: context.prompt, text_elements: [] },
+        ...images.map((image) => ({ type: "localImage", path: image.path }))], ...turnPermissions,
+      ...(selected.model ? { model: selected.model } : {}), ...(selected.effort ? { effort: selected.effort } : {}),
+    }, 60000);
     turnId = turn?.turn?.id || turnId;
     if (signal.aborted) stop();
     const end = await Promise.race([finished, rpc.exited.then((error) => Promise.reject(error))]);
     if (end?.status === "failed") throw new Error(end.error?.message || "Codex 本轮失败。");
+  } catch (error) {
+    if (unsupportedPaginatedHistory(error)) {
+      throw new Error("这条会话使用分页历史，需要支持该格式的 Codex CLI。也可以在 Codex 桌面端继续。");
+    }
+    if (error.code === -32600 && /already has an active writer/i.test(error.message)) {
+      throw new Error("这条会话正由另一个 Codex 客户端占用。请在原客户端继续，或释放该会话后重试。");
+    }
+    throw error;
   } finally {
     signal.removeEventListener("abort", stop);
     await rpc.shutdown();

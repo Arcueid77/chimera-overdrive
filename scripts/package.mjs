@@ -1,15 +1,17 @@
-import { mkdir } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { packager } from "@electron/packager";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
-const output = path.join(root, "dist");
-await mkdir(output, { recursive: true });
+const pkg = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));
+const dist = path.join(root, "dist");
+await mkdir(dist, { recursive: true });
+const output = await mkdtemp(path.join(dist, "portable-" + pkg.version + "-"));
 const locations = await packager({
   dir: root, out: output, platform: "win32", arch: "x64",
   name: "AgentWorkbench", executableName: "AgentWorkbench",
-  appVersion: "0.1.0", electronVersion: "45.5.0",
+  appVersion: pkg.version, electronVersion: pkg.devDependencies.electron,
   icon: path.join(root, "assets", "workbench.ico"),
   asar: { unpack: "**/*.{exe,dll}" },
   prune: true, overwrite: false,

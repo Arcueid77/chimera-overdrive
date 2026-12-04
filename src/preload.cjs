@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer } = require("electron");
+const { contextBridge, ipcRenderer, webUtils } = require("electron");
 
 const invoke = (name, data) => ipcRenderer.invoke("workbench:" + name, data).then((response) => {
   if (!response?.ok) throw new Error(response?.error || "工作台未完成此操作。");
@@ -9,13 +9,28 @@ contextBridge.exposeInMainWorld("workbench", {
   list: () => invoke("list"),
   refresh: () => invoke("refresh"),
   history: (key, before) => invoke("history", { key, before }),
+  searchMessages: (data) => invoke("search-messages", data),
+  cancelSearch: (request) => invoke("cancel-search", { request }),
+  historyMatch: (data) => invoke("history-match", data),
+  attachFiles: () => invoke("attach-files"),
+  droppedFiles: (files) => invoke("dropped-files", { paths: files.map((file) => webUtils.getPathForFile(file)).filter(Boolean) }),
+  clipboardImage: (data) => invoke("clipboard-image", { data }),
+  openReference: (data) => invoke("open-reference", data),
+  revealReference: (path) => invoke("reveal-reference", { path }),
   send: (data) => invoke("send", data),
+  retry: (data) => invoke("retry", data),
   stop: (id) => invoke("stop", { id }),
   approve: (id, approval, answer) => invoke("approve", { id, approval, answer }),
   addDirectory: () => invoke("add-directory"),
   projectPreferences: (data) => invoke("project-preferences", data),
+  projectOrganize: (data) => invoke("project-organize", data),
+  sessionOrganize: (data) => invoke("session-organize", data),
+  dismissFailure: (data) => invoke("dismiss-failure", data),
   saveView: (data) => invoke("save-view", data),
+  localProvider: (data) => invoke("local-provider", data),
   sessionConnection: (data) => invoke("session-connection", data),
+  sessionExecutionMode: (data) => invoke("session-execution-mode", data),
+  sessionModel: (data) => invoke("session-model", data),
   settings: (data) => invoke("settings", data),
   saveConnection: (data) => invoke("save-connection", data),
   removeConnection: (id) => invoke("remove-connection", { id }),

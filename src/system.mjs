@@ -1,23 +1,89 @@
+import { execFile } from "node:child_process";
 import { existsSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
 
 export const agents = {
-  claude: { name: "Claude Code", glyph: "✳", color: "copper" },
-  codex: { name: "Codex", glyph: "◎", color: "jade" },
-  opencode: { name: "OpenCode", glyph: "{ }", color: "blue" },
-  agy: { name: "Antigravity", glyph: "✦", color: "purple" },
-  gemini: { name: "Gemini CLI", glyph: "◇", color: "violet" },
-  kimi: { name: "Kimi Code", glyph: "◐", color: "blue" },
-  minimax: { name: "MiniMax Code", glyph: "M", color: "copper" },
-  copilot: { name: "GitHub Copilot", glyph: "⊙", color: "jade" },
+  claude: {
+    name: "Claude Code", glyph: "✳", color: "copper",
+    executionModes: [
+      { id: "default", label: "默认审批", description: "使用 Claude Code 的默认审批方式。" },
+      { id: "acceptEdits", label: "接受编辑", description: "自动接受文件编辑，其他工具按权限规则确认。" },
+      { id: "auto", label: "自动", description: "由 Claude Code 评估工具调用并决定是否批准。" },
+      { id: "plan", label: "计划", description: "先调研并制定计划，再由你决定是否执行。" },
+    ],
+  },
+  codex: {
+    name: "Codex", glyph: "◎", color: "jade",
+    executionModes: [
+      { id: "read-only", label: "只读", description: "使用只读沙盒，禁用权限提升请求。" },
+      { id: "workspace-write", label: "工作区写入", description: "在沙盒内读写工作区，额外权限按需确认。" },
+      { id: "auto", label: "工作区自动", description: "在工作区沙盒内执行，超出沙盒权限的操作会被拦截。" },
+    ],
+  },
+  opencode: {
+    name: "OpenCode", glyph: "{ }", color: "blue",
+    executionModes: [
+      { id: "build", label: "构建", description: "使用 OpenCode 的 Build Agent 和已配置的权限规则。" },
+      { id: "plan", label: "计划", description: "使用 OpenCode 的 Plan Agent 调研和规划。" },
+    ],
+  },
+  agy: {
+    name: "Antigravity", glyph: "✦", color: "purple",
+    executionModes: [
+      { id: "default", label: "默认审批", description: "按照 Antigravity 的权限设置确认编辑和命令。" },
+      { id: "accept-edits", label: "接受编辑", description: "自动接受工作区内的文件改动，命令按权限规则确认。" },
+      { id: "auto", label: "自动", description: "自动处理工作区编辑和安全命令，风险操作仍需确认。" },
+      { id: "plan", label: "计划", description: "先分析任务并制定计划。" },
+    ],
+  },
+  gemini: {
+    name: "Gemini CLI", glyph: "◇", color: "violet",
+    executionModes: [
+      { id: "default", label: "默认审批", description: "按 Gemini CLI 的默认策略确认工具调用。" },
+      { id: "auto_edit", label: "接受编辑", description: "自动批准编辑工具，其他工具按策略确认。" },
+      { id: "plan", label: "计划", description: "在 Gemini CLI 的只读计划模式下工作。" },
+    ],
+  },
+  kimi: {
+    name: "Kimi Code", glyph: "◐", color: "blue",
+    executionModes: [
+      { id: "default", label: "默认审批", description: "由 Kimi Code 按权限规则请求确认。" },
+      { id: "auto", label: "自动", description: "由 Kimi Code 自动处理可自动批准的操作。" },
+      { id: "plan", label: "计划", description: "在 Kimi Code 的只读计划模式下工作。" },
+    ],
+  },
+  minimax: {
+    name: "MiniMax Code", glyph: "M", color: "copper",
+    executionModes: [
+      { id: "default", label: "默认审批", description: "从计划模式切回执行，并使用 MiniMax Code 的 Ask 策略。" },
+      { id: "auto", label: "自动", description: "从计划模式切回执行，并使用 MiniMax Code 的 Auto 审批策略。" },
+      { id: "plan", label: "计划", description: "先调研并拟定实施计划。" },
+    ],
+  },
+  copilot: {
+    name: "GitHub Copilot", glyph: "⊙", color: "jade",
+    executionModes: [
+      { id: "agent", label: "交互", description: "使用普通 Agent 模式，工具调用按 Copilot 的权限设置处理。" },
+      { id: "accept-edits", label: "接受编辑", description: "通过 Copilot 的工具规则预先允许文件编辑。" },
+      { id: "plan", label: "计划", description: "使用 Copilot 的 Plan 模式。" },
+    ],
+  },
 };
 
+export function isExecutionMode(agent, value) {
+  return value === "" || !!agents[agent]?.executionModes?.some((mode) => mode.id === value);
+}
+
 export const home = homedir();
+export const maxPromptLength = 60000;
 export const claudeRetentionDays = 36_500;
+export const agyDesktopDataDir = "antigravity";
 const win = process.platform === "win32";
 export const windowsPowerShell = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+const execFileAsync = promisify(execFile);
 const names = {
   claude: "claude", codex: "codex", opencode: "opencode", agy: "agy", gemini: "gemini", kimi: "kimi",
   minimax: "mcode", copilot: "copilot",
@@ -62,13 +128,29 @@ const suffix = win ? ".exe" : "";
 const platformArch = process.arch === "arm64" ? "arm64" : "x64";
 const rustTarget = process.arch === "arm64" ? "aarch64-pc-windows-msvc" : "x86_64-pc-windows-msvc";
 
-function namedFile(name) {
+function namedFile(name, accept = () => true) {
   return (process.env.PATH || "").split(path.delimiter)
     .filter(Boolean)
     .map((entry) => path.join(entry.replace(/^"|"$/g, ""), name))
     .find((file) => {
+      if (!accept(file)) return false;
       try { return statSync(file).isFile(); } catch { return false; }
     });
+}
+
+export async function desktopCodexExecutable() {
+  if (!win) return null;
+  const onPath = namedFile("codex.exe", (file) => /\\OpenAI\.Codex_[^\\]+\\app\\resources\\codex\.exe$/i.test(file));
+  if (onPath) return { command: onPath, args: [] };
+  try {
+    const { stdout } = await execFileAsync(windowsPowerShell, ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command",
+      "Get-AppxPackage -Name 'OpenAI.Codex' | Select-Object -First 1 -ExpandProperty InstallLocation",
+    ], { encoding: "utf8", windowsHide: true, timeout: 12000 });
+    const install = stdout.trim();
+    if (!path.isAbsolute(install)) return null;
+    const command = path.join(install, "app", "resources", "codex.exe");
+    return statSync(command).isFile() ? { command, args: [] } : null;
+  } catch { return null; }
 }
 
 export function executable(agent) {

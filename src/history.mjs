@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { createZstdDecompress } from "node:zlib";
 import {
-  directory, directoryKey, home, numberTime, previewText, projectId, projectName, sessionKey, uniqueHomes,
+  agyDesktopDataDir, directory, directoryKey, home, numberTime, previewText, projectId, projectName, sessionKey, uniqueHomes,
 } from "./system.mjs";
 
 const chunkSize = 256 * 1024;
@@ -146,6 +146,7 @@ export function publicSession(entry) {
     key: entry.key, agent: entry.agent, nativeId: entry.nativeId,
     cwd: entry.cwd, project: projectId(entry.cwd),
     title: entry.title, updated: entry.updated, archived: !!entry.archived,
+    terminalAvailable: entry.agyDataDir !== agyDesktopDataDir,
   };
 }
 
@@ -159,7 +160,7 @@ async function fileSession(agent, scope, file, archived, mtime, titles) {
     return session(agent, scope, meta.id, meta.cwd, {
       title: previewText(titles.get(meta.id)?.title || first?.text) || "Codex 会话",
       updated: Math.max(titles.get(meta.id)?.updated || 0, mtime),
-      file, archived,
+      file, archived, historyMode: meta.history_mode,
     });
   }
   const meta = lines.find((row) => row.cwd && row.sessionId && !row.isSidechain);
@@ -210,7 +211,7 @@ async function codexDatabase(scope, titles) {
       const cols = new Set(database.prepare("PRAGMA table_info(threads)").all().map((col) => col.name));
       if (!["id", "cwd", "rollout_path"].every((col) => cols.has(col))) continue;
       const columns = ["id", "cwd", "rollout_path", "title", "name", "preview", "first_user_message",
-        "updated_at", "updated_at_ms", "archived", "source", "thread_source"].filter((col) => cols.has(col));
+        "updated_at", "updated_at_ms", "archived", "source", "thread_source", "history_mode"].filter((col) => cols.has(col));
       const children = database.prepare("PRAGMA table_info(thread_spawn_edges)").all()
         .some((col) => col.name === "child_thread_id");
       const where = children ? " WHERE NOT EXISTS (SELECT 1 FROM thread_spawn_edges WHERE child_thread_id = threads.id)" : "";
@@ -230,7 +231,7 @@ async function codexDatabase(scope, titles) {
         if (!row.id || !row.cwd || /subagent/i.test(row.source || "")) continue;
         const indexed = titles.get(row.id);
         result.push(session("codex", scope, row.id, row.cwd, {
-          file: row.rollout_path,
+          file: row.rollout_path, historyMode: row.history_mode,
           title: previewText(indexed?.title || row.name || row.title || row.preview || row.first_user_message) || "Codex 会话",
           updated: Math.max(indexed?.updated || 0, numberTime(row.updated_at_ms ?? row.updated_at)),
           archived: !!row.archived,
@@ -260,15 +261,23 @@ function firstAntigravityDirectory(value) {
 
 async function antigravityDatabase(userHome) {
   const found = new Map();
-  for (const location of ["antigravity-cli", "antigravity"]) {
-    const file = path.join(userHome, ".gemini", location, "conversation_summaries.db");
+  const cliDataDir = "antigravity-cli";
+  const dataDirs = [cliDataDir, agyDesktopDataDir];
+  const gemini = path.join(userHome, ".gemini");
+  const conversationFiles = await Promise.all(dataDirs.map((location) => entries(path.join(gemini, location, "conversations"))));
+  const [cliTrajectories, desktopTrajectories] = conversationFiles.map((files) => new Set(
+    files.filter((item) => item.isFile() && /\.(?:db|pb)$/i.test(item.name))
+      .map((item) => item.name.replace(/\.(?:db|pb)$/i, "").toLowerCase()),
+  ));
+  for (const location of dataDirs) {
+    const file = path.join(gemini, location, "conversation_summaries.db");
     if (!(await fileStat(file))) continue;
     let database;
     try {
       database = new DatabaseSync(file, { readOnly: true });
       database.exec("PRAGMA busy_timeout=500");
       const cols = new Set(database.prepare("PRAGMA table_info(conversation_summaries)").all().map((row) => row.name));
-      const core = ["conversation_id", "title", "preview", "last_modified_time", "workspace_uris", "parent_conversation_id"];
+      const core = ["conversation_id", "title", "preview", "last_modified_time", "workspace_uris", "parent_conversation_id", "app_data_dir"];
       if (!core.slice(0, 5).every((name) => cols.has(name))) continue;
       const hasIndex = !!database.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='conversations_fts'").get();
       const sql = "SELECT " + core.filter((name) => cols.has(name)).join(",") + " FROM conversation_summaries";
@@ -277,10 +286,16 @@ async function antigravityDatabase(userHome) {
         const cwd = firstAntigravityDirectory(row.workspace_uris);
         const old = found.get(row.conversation_id);
         if (old && !(old.cwd === "" && cwd) && !(hasIndex && !old.hasIndex)) continue;
+        const id = row.conversation_id.toLowerCase();
+        const hasCli = cliTrajectories.has(id);
+        const hasDesktop = desktopTrajectories.has(id);
+        let agyDataDir = dataDirs.includes(row.app_data_dir) ? row.app_data_dir : location;
+        // A CLI summary can point at a trajectory that only exists in the desktop store.
+        if (hasCli !== hasDesktop) agyDataDir = hasDesktop ? agyDesktopDataDir : cliDataDir;
         found.set(row.conversation_id, session("agy", "native", row.conversation_id, cwd || old?.cwd, {
           title: old?.title || previewText(row.title || row.preview) || "Antigravity 会话",
           preview: old?.preview || (typeof row.preview === "string" ? row.preview.slice(0, 2000) : ""),
-          historyDb: file, hasIndex, updated: Math.max(numberTime(row.last_modified_time), old?.updated || 0),
+          historyDb: file, hasIndex, agyDataDir, updated: Math.max(numberTime(row.last_modified_time), old?.updated || 0),
         }));
       }
     } catch { /* A running Antigravity can replace its indexes; retry on the next refresh. */ }
@@ -289,7 +304,7 @@ async function antigravityDatabase(userHome) {
   return [...found.values()];
 }
 
-export function readAntigravityIndex(entry, before) {
+export function readAntigravityIndex(entry, before, visit) {
   let database;
   try {
     database = new DatabaseSync(entry.historyDb, { readOnly: true });
@@ -322,6 +337,7 @@ export function readAntigravityIndex(entry, before) {
     }
     const all = [...result.values()].sort((a, b) => a.step - b.step);
     if (!all.length) return null;
+    if (visit) all.forEach((row, index) => visit(row, index + 1));
     const end = Number.isSafeInteger(before) && before > 0 ? Math.min(all.length, before) : all.length;
     const start = Math.max(0, end - maxPage);
     return { messages: all.slice(start, end), before: start || null, indexed: true };
@@ -512,17 +528,34 @@ async function compressedPage(file, agent, before) {
   return { messages: Array.from({ length: count }, (_, i) => ring[(oldest + i) % maxPage]), before: oldest || null };
 }
 
-export async function readHistory(entry, before = null) {
-  if (!entry?.file) return { messages: [], before: null, missing: true };
+async function historyFile(entry) {
+  if (!entry?.file) return null;
   let file = entry.file;
   let meta = await fileStat(file);
   if (!meta && !file.endsWith(".zst")) {
     file += ".zst";
     meta = await fileStat(file);
   }
-  if (!meta) return { messages: [], before: null, missing: true };
+  return meta ? { file, size: meta.size } : null;
+}
+
+export async function visitCompressedHistory(entry, visit, signal) {
+  const source = await historyFile(entry);
+  if (!source?.file.endsWith(".zst")) return false;
+  let ordinal = 0;
+  for await (const line of forwardLines(source.file, true)) {
+    signal?.throwIfAborted();
+    const row = decodeHistory(entry.agent, json(line));
+    if (row) visit(row, ++ordinal);
+  }
+  return true;
+}
+
+export async function readHistory(entry, before = null) {
+  const source = await historyFile(entry);
+  if (!source) return { messages: [], before: null, missing: true };
   const cursor = Number.isSafeInteger(before) && before > 0 ? before : null;
-  return file.endsWith(".zst")
-    ? compressedPage(file, entry.agent, cursor)
-    : reversePage(file, entry.agent, meta.size, cursor);
+  return source.file.endsWith(".zst")
+    ? compressedPage(source.file, entry.agent, cursor)
+    : reversePage(source.file, entry.agent, source.size, cursor);
 }

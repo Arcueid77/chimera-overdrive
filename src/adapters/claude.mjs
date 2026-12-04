@@ -1,6 +1,8 @@
 import path from "node:path";
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import { fullText } from "../history.mjs";
+import { inlineImages } from "../content.mjs";
+import { claudeEfforts } from "../model-options.mjs";
 import { claudeRetentionDays, executable, home, previewText, safeError } from "../system.mjs";
 
 async function requestTool(context, name, input) {
@@ -28,11 +30,12 @@ async function requestTool(context, name, input) {
 
 export async function runClaude(context) {
   const { entry, cwd, runtime, signal } = context;
+  const selected = context.modelSelection || {};
+  const model = selected.model || runtime.model;
   const cli = executable("claude");
   if (!cli) throw new Error("未发现 Claude Code CLI。");
   const scope = entry?.scope || process.env.CLAUDE_CONFIG_DIR || path.join(home, ".claude");
-  const env = { ...process.env, ...runtime.env, CLAUDE_CONFIG_DIR: scope };
-  for (const key of runtime.remove || []) delete env[key];
+  const env = { ...process.env, CLAUDE_CONFIG_DIR: scope };
   delete env.ELECTRON_RUN_AS_NODE;
   const abortController = new AbortController();
   const onStop = () => abortController.abort();
@@ -44,9 +47,16 @@ export async function runClaude(context) {
   const known = new Map();
   const tools = new Map();
   let sawResult = false;
+  const ready = Promise.withResolvers();
 
   async function* input() {
-    yield { type: "user", message: { role: "user", content: context.prompt },
+    if (!await ready.promise) return;
+    const images = await inlineImages(context.attachments);
+    if (signal.aborted) return;
+    const content = images.length ? [{ type: "text", text: context.prompt },
+      ...images.map(({ mimeType, data }) => ({ type: "image", source: { type: "base64", media_type: mimeType, data } }))] : context.prompt;
+    context.dispatched?.();
+    yield { type: "user", message: { role: "user", content },
       parent_tool_use_id: null, session_id: entry?.nativeId || "" };
   }
 
@@ -57,12 +67,13 @@ export async function runClaude(context) {
     persistSession: true,
     ...(cli.args.length ? {} : { pathToClaudeCodeExecutable: cli.command }),
     ...(entry ? { resume: entry.nativeId } : {}),
-    ...(runtime.model ? { model: runtime.model } : {}),
+    ...(model ? { model } : {}),
+    ...(selected.effort ? { effort: selected.effort } : {}),
+    ...(context.executionMode ? { permissionMode: context.executionMode } : {}),
     settings: {
       // Claude Code prunes transcripts on startup. Keep its native store intact
       // when the user opens it from this history workbench.
       cleanupPeriodDays: claudeRetentionDays,
-      env: Object.fromEntries(Object.entries(runtime.env).filter(([name]) => !/(?:API_KEY|AUTH_TOKEN|SECRET|PASSWORD)(?:_|$)/.test(name))),
     },
   };
   let active;
@@ -70,6 +81,13 @@ export async function runClaude(context) {
     // A streaming input generator and partial events keep the SDK on the bidirectional
     // stream-json transport, including while permission decisions are pending.
     active = query({ prompt: input(), options });
+    if (runtime.providerName) {
+      // Apply the route and credentials over stdio before releasing the prompt.
+      const overrides = { ...runtime.env };
+      for (const key of runtime.remove || []) overrides[key] = "";
+      await active.applyFlagSettings({ ...options.settings, env: overrides });
+    }
+    ready.resolve(!signal.aborted);
     for await (const event of active) {
       // Model-related stream warnings are informational. Only a terminal result/exit fails a turn.
       if (event.type === "system" && event.subtype === "init") {
@@ -80,10 +98,12 @@ export async function runClaude(context) {
           bound = true;
           await context.bind(scope, event.session_id);
         }
+        context.reportModel?.({ model: event.model, effort: event.effort, efforts: claudeEfforts });
       }
       if (event.type === "stream_event" && !event.parent_tool_use_id) {
         const part = event.event;
         if (part.type === "message_start") {
+          if (part.message?.model) context.reportModel?.({ model: part.message.model });
           if (activeMessageId) known.set(activeMessageId, streamed);
           activeMessageId = part.message?.id || "";
           streamed = "";
@@ -133,6 +153,7 @@ export async function runClaude(context) {
   } catch (error) {
     throw new Error(safeError(error, runtime.secrets));
   } finally {
+    ready.resolve(false);
     signal.removeEventListener("abort", onStop);
     active?.close();
   }
