@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chimera Overdrive — One workspace for eight coding CLIs</title>
+  <meta name="description" content="Find, resume and fork conversations across eight coding CLIs in one Windows desktop app. Explore the workbench with sample projects.">
+  <meta name="theme-color" content="#fff8eb">
+  <link rel="canonical" href="https://arcueid77.github.io/chimera-overdrive/">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://arcueid77.github.io/chimera-overdrive/">
+  <meta property="og:site_name" content="Chimera Overdrive">
+  <meta property="og:title" content="Chimera Overdrive — One workspace for eight coding CLIs">
+  <meta property="og:description" content="Find the conversation in your project. Continue in the same CLI or pass the context to another.">
+  <meta property="og:image" content="https://arcueid77.github.io/chimera-overdrive/images/share.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="Chimera Overdrive and a mechanical dragon over the city">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Chimera Overdrive — One workspace for eight coding CLIs">
+  <meta name="twitter:description" content="Resume and fork coding conversations on Windows.">
+  <meta name="twitter:image" content="https://arcueid77.github.io/chimera-overdrive/images/share.jpg">
+  <link rel="icon" type="image/svg+xml" href="./mark.svg">
+  <link rel="preload" as="font" href="./fonts/saira.woff2" type="font/woff2" crossorigin>
+  <link rel="preload" as="font" href="./fonts/manrope.woff2" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="./site.css">
+  <script type="application/ld+json">
+    {"@context":"https://schema.org","@type":"SoftwareApplication","name":"Chimera Overdrive","alternateName":"会话工作台","applicationCategory":"DeveloperApplication","operatingSystem":"Windows x64","url":"https://arcueid77.github.io/chimera-overdrive/","image":"https://arcueid77.github.io/chimera-overdrive/images/share.jpg","inLanguage":"zh-CN"}
+  </script>
+  <script src="./site.js" defer></script>
+</head>
+<body id="top">
+  <svg xmlns="http://www.w3.org/2000/svg" class="symbols" width="0" height="0" aria-hidden="true">
+    <symbol id="icon-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.4"/><ellipse cx="12" cy="12" rx="4" ry="9.4"/><path d="M3 12h18"/></symbol>
+    <symbol id="icon-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="icon-up" viewBox="0 0 24 24"><path d="M12 21V3M5 10l7-7 7 7"/></symbol>
+    <symbol id="icon-out" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13"/></symbol>
+    <symbol id="icon-next" viewBox="0 0 24 24"><path d="M4 12h16m-6-6 6 6-6 6"/></symbol>
+    <symbol id="icon-windows" viewBox="0 0 24 24"><path stroke="none" fill="currentColor" d="M2 2h9v9H2zm11 0h9v9h-9zM2 13h9v9H2zm11 0h9v9h-9z"/></symbol>
+    <symbol id="icon-play" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.8"/><path fill="currentColor" stroke-width="1" d="m10 8 6 4-6 4z"/></symbol>
+    <symbol id="icon-terminal" viewBox="0 0 24 24"><path d="m3 5 7 7-7 7m9-1h9" stroke-width="2.3"/></symbol>
+    <symbol id="icon-menu" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18"/></symbol>
+    <symbol id="icon-close" viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></symbol>
+    <symbol id="icon-sessions" viewBox="0 0 24 24"><path d="M6 16H3V4h14v12h-6l-5 4zM20 8h1v12h-7"/></symbol>
+    <symbol id="icon-fork" viewBox="0 0 24 24"><circle cx="6" cy="5" r="2.4"/><circle cx="6" cy="19" r="2.4"/><circle cx="18" cy="5" r="2.4"/><path d="M6 7.5v9m12-9c0 9-12 2-12 9"/></symbol>
+    <symbol id="icon-search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15.5 15.5 5.5 5.5"/></symbol>
+    <symbol id="icon-tasks" viewBox="0 0 24 24"><path d="m2.5 6.5 2.7 2.7 4.3-5m-7 12 2.7 2.7 4.3-5M13 7h8m-8 10h8"/></symbol>
+    <symbol id="icon-expand" viewBox="0 0 24 24"><path d="M4 10V4h6m4 0h6v6m0 4v6h-6m-4 0H4v-6"/></symbol>
+    <symbol id="icon-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M4 16c-1 0-1.5-.8-1.5-2V5c0-1.5.8-2.5 2.5-2.5h9c1.2 0 2 .5 2 1.5"/></symbol>
+    <symbol id="icon-check" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></symbol>
+    <symbol id="icon-plus" viewBox="0 0 24 24"><path d="M4 12h16m-8-8v16"/></symbol>
+    <symbol id="icon-minus" viewBox="0 0 24 24"><path d="M4 12h16"/></symbol>
+    <symbol id="icon-folder" viewBox="0 0 24 24"><path d="M3 19V5c0-.6.5-1 1-1h6l2 3h8c.6 0 1 .4 1 1v11c0 .6-.4 1-1 1H4c-.6 0-1-.4-1-1Z"/></symbol>
+    <symbol id="icon-codex" viewBox="0 0 24 24"><path stroke-width="2" d="M6.5 20h11a5 5 0 0 0 .8-9.94A6.7 6.7 0 0 0 5 9.4 5.46 5.46 0 0 0 6.5 20Z"/><path d="m8.6 10.5 2.7 2.6-2.7 2.6M13.2 15.5H16"/></symbol>
+    <symbol id="icon-agy" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M.4 19.6c0-1.8 2.3-1.5 4-4.7L9 4.8a3.3 3.3 0 0 1 6.1 0l4.1 9.5c1.6 3.5 4.4 3.6 4.4 5.3 0 2.1-4.7.4-6.7-2.6-1.9-3-3.2-4.5-4.9-4.5S8.9 14 7 17c-1.9 2.9-6.6 4.8-6.6 2.6"/></symbol>
+    <symbol id="icon-claude" viewBox="0 0 24 24"><path stroke="none" fill="currentColor" d="m4.7144 15.9555 4.7174-2.6471.079-.2307-.079-.1275h-.2307l-.7893-.0486-2.6956-.0729-2.3375-.0971-2.2646-.1214-.5707-.1215-.5343-.7042.0546-.3522.4797-.3218.686.0608 1.5179.1032 2.2767.1578 1.6514.0972 2.4468.255h.3886l.0546-.1579-.1336-.0971-.1032-.0972L6.973 9.8356l-2.55-1.6879-1.3356-.9714-.7225-.4918-.3643-.4614-.1578-1.0078.6557-.7225.8803.0607.2246.0607.8925.686 1.9064 1.4754 2.4893 1.8336.3643.3035.1457-.1032.0182-.0728-.164-.2733-1.3539-2.4467-1.445-2.4893-.6435-1.032-.17-.6194c-.0607-.255-.1032-.4674-.1032-.7285L6.287.1335 6.6997 0l.9957.1336.419.3642.6192 1.4147 1.0018 2.2282 1.5543 3.0296.4553.8985.2429.8318.091.255h.1579v-.1457l.1275-1.706.2368-2.0947.2307-2.6957.0789-.7589.3764-.9107.7468-.4918.5828.2793.4797.686-.0668.4433-.2853 1.8517-.5586 2.9021-.3643 1.9429h.2125l.2429-.2429.9835-1.3053 1.6514-2.0643.7286-.8196.85-.9046.5464-.4311h1.0321l.759 1.1293-.34 1.1657-1.0625 1.3478-.8804 1.1414-1.2628 1.7-.7893 1.36.0729.1093.1882-.0183 2.8535-.607 1.5421-.2794 1.8396-.3157.8318.3886.091.3946-.3278.8075-1.967.4857-2.3072.4614-3.4364.8136-.0425.0304.0486.0607 1.5482.1457.6618.0364h1.621l3.0175.2247.7892.522.4736.6376-.079.4857-1.2142.6193-1.6393-.3886-3.825-.9107-1.3113-.3279h-.1822v.1093l1.0929 1.0686 2.0035 1.8092 2.5075 2.3314.1275.5768-.3218.4554-.34-.0486-2.2039-1.6575-.85-.7468-1.9246-1.621h-.1275v.17l.4432.6496 2.3436 3.5214.1214 1.0807-.17.3521-.6071.2125-.6679-.1214-1.3721-1.9246L14.38 17.959l-1.1414-1.9428-.1397.079-.674 7.2552-.3156.3703-.7286.2793-.6071-.4614-.3218-.7468.3218-1.4753.3886-1.9246.3157-1.53.2853-1.9004.17-.6314-.0121-.0425-.1397.0182-1.4328 1.9672-2.1796 2.9446-1.7243 1.8456-.4128.164-.7164-.3704.0667-.6618.4008-.5889 2.386-3.0357 1.4389-1.882.929-1.0868-.0062-.1579h-.0546l-6.3385 4.1164-1.1293.1457-.4857-.4554.0608-.7467.2307-.2429 1.9064-1.3114Z"/></symbol>
+    <symbol id="icon-kimi" viewBox="0 0 24 24"><path stroke="none" fill="currentColor" d="M21.765.351C22.998.351 24 1.353 24 2.586S22.998 4.82 21.765 4.82h-1.974c-.15 0-.26-.12-.26-.26V2.586A2.237 2.237 0 0 1 21.765.35M9.41 13.388l8.447-8.377c.16-.16.07-.471-.14-.471h-4.55s-.1.02-.14.06l-9.099 9.029c-.14.14-.35.02-.35-.21V4.81c0-.15-.1-.27-.221-.27H.22c-.12 0-.22.12-.22.27v18.57c0 .15.1.27.22.27h3.137c.12 0 .22-.12.22-.27v-3.79c0-.08.03-.16.08-.21l2.826-2.796c.07-.07.16-.08.241-.03l7.546 5.551a8.9 8.9 0 0 0 4.018 1.493c.12.01.23-.11.23-.27V19.76c0-.14-.08-.25-.19-.26a5.8 5.8 0 0 1-2.355-.942l-6.533-4.73c-.14-.09-.15-.32-.03-.441"/></symbol>
+    <symbol id="icon-opencode" viewBox="0 0 24 24"><path stroke="none" fill="currentColor" d="M22 24H2V0h20zM17 4.8H7v14.4h10z"/></symbol>
+    <symbol id="icon-googlegemini" viewBox="0 0 24 24"><path stroke="none" fill="currentColor" d="M11.04 19.32Q12 21.51 12 24q0-2.49.93-4.68.96-2.19 2.58-3.81t3.81-2.55Q21.51 12 24 12q-2.49 0-4.68-.93a12.3 12.3 0 0 1-3.81-2.58 12.3 12.3 0 0 1-2.58-3.81Q12 2.49 12 0q0 2.49-.96 4.68-.93 2.19-2.55 3.81a12.3 12.3 0 0 1-3.81 2.58Q2.49 12 0 12q2.49 0 4.68.96 2.19.93 3.81 2.55t2.55 3.81"/></symbol>
+    <symbol id="icon-githubcopilot" viewBox="0 0 24 24"><path stroke="none" fill="currentColor" d="M23.922 16.997C23.061 18.492 18.063 22.02 12 22.02 5.937 22.02.939 18.492.078 16.997A.641.641 0 0 1 0 16.741v-2.869a.883.883 0 0 1 .053-.22c.372-.935 1.347-2.292 2.605-2.656.167-.429.414-1.055.644-1.517a10.098 10.098 0 0 1-.052-1.086c0-1.331.282-2.499 1.132-3.368.397-.406.89-.717 1.474-.952C7.255 2.937 9.248 1.98 11.978 1.98c2.731 0 4.767.957 6.166 2.093.584.235 1.077.546 1.474.952.85.869 1.132 2.037 1.132 3.368 0 .368-.014.733-.052 1.086.23.462.477 1.088.644 1.517 1.258.364 2.233 1.721 2.605 2.656a.841.841 0 0 1 .053.22v2.869a.641.641 0 0 1-.078.256Zm-11.75-5.992h-.344a4.359 4.359 0 0 1-.355.508c-.77.947-1.918 1.492-3.508 1.492-1.725 0-2.989-.359-3.782-1.259a2.137 2.137 0 0 1-.085-.104L4 11.746v6.585c1.435.779 4.514 2.179 8 2.179 3.486 0 6.565-1.4 8-2.179v-6.585l-.098-.104s-.033.045-.085.104c-.793.9-2.057 1.259-3.782 1.259-1.59 0-2.738-.545-3.508-1.492a4.359 4.359 0 0 1-.355-.508Zm2.328 3.25c.549 0 1 .451 1 1v2c0 .549-.451 1-1 1-.549 0-1-.451-1-1v-2c0-.549.451-1 1-1Zm-5 0c.549 0 1 .451 1 1v2c0 .549-.451 1-1 1-.549 0-1-.451-1-1v-2c0-.549.451-1 1-1Zm3.313-6.185c.136 1.057.403 1.913.878 2.497.442.544 1.134.938 2.344.938 1.573 0 2.292-.337 2.657-.751.384-.435.558-1.15.558-2.361 0-1.14-.243-1.847-.705-2.319-.477-.488-1.319-.862-2.824-1.025-1.487-.161-2.192.138-2.533.529-.269.307-.437.808-.438 1.578v.021c0 .265.021.562.063.893Zm-1.626 0c.042-.331.063-.628.063-.894v-.02c-.001-.77-.169-1.271-.438-1.578-.341-.391-1.046-.69-2.533-.529-1.505.163-2.347.537-2.824 1.025-.462.472-.705 1.179-.705 2.319 0 1.211.175 1.926.558 2.361.365.414 1.084.751 2.657.751 1.21 0 1.902-.394 2.344-.938.475-.584.742-1.44.878-2.497Z"/></symbol>
+    <symbol id="icon-github" viewBox="0 0 24 24"><path stroke="none" fill="currentColor" d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></symbol>
+    <symbol id="icon-minimax" viewBox="0 0 24 24"><path stroke="none" fill="currentColor" d="M11.43 3.92a.86.86 0 1 0-1.718 0v14.236a1.999 1.999 0 0 1-3.997 0V9.022a.86.86 0 1 0-1.718 0v3.87a1.999 1.999 0 0 1-3.997 0V11.49a.57.57 0 0 1 1.139 0v1.404a.86.86 0 0 0 1.719 0V9.022a1.999 1.999 0 0 1 3.997 0v9.134a.86.86 0 0 0 1.719 0V3.92a1.998 1.998 0 1 1 3.996 0v11.788a.57.57 0 1 1-1.139 0zm10.572 3.105a2 2 0 0 0-1.999 1.997v7.63a.86.86 0 0 1-1.718 0V3.923a1.999 1.999 0 0 0-3.997 0v16.16a.86.86 0 0 1-1.719 0V18.08a.57.57 0 1 0-1.138 0v2a1.998 1.998 0 0 0 3.996 0V3.92a.86.86 0 0 1 1.719 0v12.73a1.999 1.999 0 0 0 3.996 0V9.023a.86.86 0 1 1 1.72 0v6.686a.57.57 0 0 0 1.138 0V9.022a2 2 0 0 0-1.998-1.997"/></symbol>
+  </svg>
+  <a tabindex="0" class="skip" href="#main" data-zh="跳至主要内容">Skip to content</a>
+  <header class="mast">
+    <div class="shell bar">
+      <a tabindex="0" href="#top" class="brand" translate="no"><img src="./mark.svg" alt="" width="46" height="42">Chimera Overdrive</a>
+      <nav id="navigation" aria-label="Main" data-label="主导航">
+        <a tabindex="0" href="#tour" data-zh="功能预览">Product tour</a>
+        <a tabindex="0" href="#start" data-zh="快速开始">Quick start</a>
+        <a tabindex="0" href="#guide" data-zh="使用指南">Guide</a>
+        <a tabindex="0" href="#faq" data-zh="常见问题">FAQ</a>
+      </nav>
+      <div class="controls">
+        <div class="language js">
+          <button id="locale" aria-expanded="false" aria-controls="choices" aria-label="EN, choose language" data-label="中文，选择语言">
+            <svg aria-hidden="true"><use href="#icon-globe"/></svg>
+            <span data-zh="中文">EN</span><svg class="tiny" aria-hidden="true"><use href="#icon-down"/></svg>
+          </button>
+          <div id="choices" hidden>
+            <button data-lang="zh" lang="zh-CN">简体中文</button>
+            <button data-lang="en" lang="en">English</button>
+            <button data-lang="auto" data-zh="跟随浏览器">Use browser language</button>
+          </div>
+        </div>
+        <a tabindex="0" class="git" href="https://github.com/Arcueid77" aria-label="Arcueid77 on GitHub" data-label="作者 Arcueid77 的 GitHub 主页">
+          <svg aria-hidden="true"><use href="#icon-github"/></svg>
+          <span translate="no">GitHub</span>
+          <svg class="tiny" aria-hidden="true"><use href="#icon-out"/></svg>
+        </a>
+        <button class="menu js" aria-label="Menu" data-label="导航菜单" aria-controls="navigation" aria-expanded="false">
+          <svg aria-hidden="true"><use href="#icon-menu"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+  <main id="main">
+    <section class="hero" aria-labelledby="title">
+      <picture class="sky">
+        <source media="(max-width: 720px)" srcset="./images/signal-mobile.webp" width="984" height="827">
+        <img src="./images/signal-1902.webp" srcset="./images/signal-1280.webp 1280w, ./images/signal-1902.webp 1902w"
+          sizes="108vw" fetchpriority="high" width="1902" height="827"
+          alt="A mechanical dragon with streams of orange cables sweeping over a city" data-alt="机械龙俯瞰云海中的城市，橙色线缆在空中交汇">
+      </picture>
+      <div class="shell lead">
+        <div class="platform"><svg aria-hidden="true"><use href="#icon-windows"/></svg>Windows x64
+          <span data-zh="多 CLI 会话工作台">Multi-CLI workbench</span>
+        </div>
+        <h1 id="title" translate="no">Chimera<br>Overdrive</h1>
+        <p data-zh="在一个窗口管理 8 种编程 CLI 的对话。按项目找回会话，带着上下文切换 CLI。">Manage eight coding CLIs in one window. Resume a conversation or fork it to another CLI.</p>
+        <div class="actions">
+          <a tabindex="0" class="cta primary" href="#tour"><svg aria-hidden="true"><use href="#icon-play"/></svg><span data-zh="查看演示">Take a tour</span></a>
+          <a tabindex="0" class="cta secondary" href="#start"><svg aria-hidden="true"><use href="#icon-terminal"/></svg><span data-zh="快速开始">Quick start</span></a>
+        </div>
+      </div>
+    </section>
+    <noscript>
+      <section lang="zh-CN" class="shell fallback">
+        <h2>Windows 多 CLI 会话工作台</h2>
+        <p>按项目浏览 8 种编程 CLI 的会话。用 Ctrl+K 搜索消息，在原 CLI 续聊，或用「Fork 到…」将对话文字带到另一个 CLI。下面可以查看示例和操作步骤。</p>
+        <p>暂无公开下载。已有便携版请解压后运行 AgentWorkbench.exe。有源码访问权限的用户可在安装 Node.js 24 后依次运行 npm ci 和 npm start。请先安装并登录所需的 CLI。发送时，请确认目标服务商可以接收所选内容。</p>
+      </section>
+    </noscript>
+    <div class="integrations">
+      <ul class="shell clients" aria-label="Supported coding CLIs" data-label="支持的编程 CLI">
+        <li><svg aria-hidden="true"><use href="#icon-codex"/></svg>Codex</li>
+        <li><svg aria-hidden="true"><use href="#icon-claude"/></svg>Claude Code</li>
+        <li><svg aria-hidden="true"><use href="#icon-googlegemini"/></svg>Gemini CLI</li>
+        <li><svg aria-hidden="true"><use href="#icon-githubcopilot"/></svg>GitHub Copilot</li>
+        <li><svg aria-hidden="true"><use href="#icon-opencode"/></svg>OpenCode</li>
+        <li><svg aria-hidden="true"><use href="#icon-kimi"/></svg>Kimi Code</li>
+        <li><svg aria-hidden="true"><use href="#icon-minimax"/></svg>MiniMax Code</li>
+        <li><svg aria-hidden="true"><use href="#icon-agy"/></svg>Antigravity</li>
+      </ul>
+    </div>
+
+    <section class="shell tour block" id="tour" aria-labelledby="tour-title">
+      <h2 id="tour-title" class="section-title" data-zh="工作台实览">Inside the workbench</h2>
+      <div class="tabs js" id="scenes" aria-label="Product tour" data-label="功能预览">
+        <button id="show-sessions" aria-controls="sessions"><svg aria-hidden="true"><use href="#icon-sessions"/></svg><span data-zh="会话管理">Sessions</span></button>
+        <button id="show-fork" aria-controls="fork"><svg aria-hidden="true"><use href="#icon-fork"/></svg><span data-zh="跨 CLI Fork">Fork to CLI</span></button>
+        <button id="show-search" aria-controls="search"><svg aria-hidden="true"><use href="#icon-search"/></svg><span data-zh="全文搜索">Search</span></button>
+        <button id="show-tasks" aria-controls="tasks"><svg aria-hidden="true"><use href="#icon-tasks"/></svg><span data-zh="任务审批">Approvals</span></button>
+      </div>
+      <div class="showcase">
+        <div class="scene" id="sessions">
+          <div class="description">
+            <h3 data-zh="按项目找回原会话">Find a thread by project</h3>
+            <p data-zh="按目录查看不同 CLI 的对话。打开一条会话，沿用原 CLI 和会话 ID 接着聊。">Sessions from Codex, Claude Code and other CLIs sit together under each folder. Open one to continue with its original CLI and session ID.</p>
+          </div>
+          <a tabindex="0" class="shot" href="./images/sessions-en.webp">
+            <img src="./images/sessions-en.webp" data-source="./images/sessions-zh.webp"
+              srcset="./images/sessions-en-small.webp 828w, ./images/sessions-en.webp 2368w"
+              data-sources="./images/sessions-zh-small.webp 828w, ./images/sessions-zh.webp 2368w"
+              sizes="(max-width: 720px) 86vw, (max-width: 1350px) 90vw, 1184px" loading="lazy" decoding="async"
+              width="2368" height="1508" alt="Project sidebar with several CLIs alongside a Codex conversation about star map search" data-alt="工作台左侧按项目列出多个 CLI 的会话，右侧是关于星图搜索的 Codex 对话">
+            <span class="enlarge">
+              <svg aria-hidden="true"><use href="#icon-expand"/></svg>
+              <span data-zh="放大截图">Enlarge</span>
+            </span>
+          </a>
+        </div>
+        <div class="scene" id="fork">
+          <div class="description">
+            <h3 data-zh="带着上下文换个 CLI">Take the context with you</h3>
+            <p data-zh="在 Codex 会话里选「Fork 到…」，让 Claude Code 接手。选最近 6 轮或全部可读对话，发送第一条消息时带入所选文字。">Select “Fork 到…” in a Codex thread to start a draft in Claude Code. Send the last six turns or all readable conversation text with your first message.</p>
+          </div>
+          <a tabindex="0" class="shot" href="./images/fork-en.webp">
+            <img src="./images/fork-en.webp" data-source="./images/fork-zh.webp" loading="lazy" decoding="async"
+              width="2368" height="1508" alt="Fork dialog with Claude Code, Plan mode and the last six turns selected" data-alt="Fork 窗口中选择 Claude Code、计划模式和最近 6 轮对话">
+            <span class="enlarge">
+              <svg aria-hidden="true"><use href="#icon-expand"/></svg>
+              <span data-zh="放大截图">Enlarge</span>
+            </span>
+          </a>
+        </div>
+        <div class="scene" id="search">
+          <div class="description">
+            <h3 data-zh="只记得关键词也能找回对话">Jump from a word to a message</h3>
+            <p data-zh="按 Ctrl+K，选择「搜索消息正文」。输入“星图”，点开结果即可回到当时的对话。Ctrl+F 可以只查当前会话。">Press Ctrl+K and choose “搜索消息正文”. Search for “star map” across projects and open a result at the matching message. Ctrl+F stays in the current thread.</p>
+          </div>
+          <a tabindex="0" class="shot" href="./images/search-en.webp">
+            <img src="./images/search-en.webp" data-source="./images/search-zh.webp" loading="lazy" decoding="async"
+              width="2368" height="1508" alt="Search results for “star map” across Codex, Claude Code and Gemini CLI" data-alt="跨会话搜索“星图”，列出三个不同 CLI 的匹配结果">
+            <span class="enlarge">
+              <svg aria-hidden="true"><use href="#icon-expand"/></svg>
+              <span data-zh="放大截图">Enlarge</span>
+            </span>
+          </a>
+        </div>
+        <div class="scene" id="tasks">
+          <div class="description">
+            <h3 data-zh="把待确认的操作集中起来">Review pending actions together</h3>
+            <p data-zh="打开「任务与审批」，查看哪些会话还在运行，哪些命令需要确认。可以打开原会话核对上下文，再决定是否允许。">Open “任务与审批” to see active runs and commands waiting for permission. Return to the thread for context before you decide.</p>
+          </div>
+          <a tabindex="0" class="shot" href="./images/tasks-en.webp">
+            <img src="./images/tasks-en.webp" data-source="./images/tasks-zh.webp" loading="lazy" decoding="async"
+              width="2368" height="1508" alt="A test command awaiting approval and a running export in the task panel" data-alt="任务与审批窗口显示一条待确认的测试命令和一项运行中的任务">
+            <span class="enlarge">
+              <svg aria-hidden="true"><use href="#icon-expand"/></svg>
+              <span data-zh="放大截图">Enlarge</span>
+            </span>
+          </a>
+        </div>
+      </div>
+      <p class="caption" data-zh="Windows 客户端截图，使用示例数据。">Windows app with sample data. Interface in Chinese.</p>
+    </section>
+
+    <section id="start" class="start block" aria-labelledby="start-title">
+      <div class="shell intro-grid">
+        <div class="intro">
+          <h2 id="start-title" class="section-title" data-zh="快速开始">Quick start</h2>
+          <p data-zh="目前为私有预览，暂无公开安装包。已有源码权限或拿到便携包的用户可按以下步骤运行。">Chimera Overdrive is in private preview. There’s no public download yet. Follow these steps if you have source access or a portable build.</p>
+          <a tabindex="0" class="jump" href="#guide"><span data-zh="查看使用指南">Read the guide</span><svg aria-hidden="true"><use href="#icon-next"/></svg></a>
+        </div>
+        <div class="setup">
+          <div class="tabs js" id="builds" aria-label="Ways to run" data-label="选择运行方式">
+            <button id="show-source" aria-controls="source"><svg aria-hidden="true"><use href="#icon-terminal"/></svg><span data-zh="从源码启动">From source</span></button>
+            <button id="show-portable" aria-controls="portable"><svg aria-hidden="true"><use href="#icon-folder"/></svg><span data-zh="已有便携包">Portable build</span></button>
+          </div>
+          <div id="source">
+            <h3 class="fallback" data-zh="从源码启动">Run from source</h3>
+            <ol>
+              <li><h3 data-zh="准备 Windows 环境">Prepare Windows x64</h3>
+                <p data-zh="安装 Node.js 24 和至少一个编程 CLI，按该 CLI 的要求登录。">Install Node.js 24 and at least one coding CLI. Sign in to the CLI if required.</p></li>
+              <li><h3 data-zh="运行工作台">Start the workbench</h3>
+                <p data-zh="在已获取的源码根目录打开终端，依次运行以下命令。">Open a terminal at the root of your source checkout. Run these commands in order.</p>
+                <div class="command"><pre><code id="commands">npm ci
+npm start</code></pre>
+                  <button class="js" id="copy"><svg aria-hidden="true"><use href="#icon-copy"/></svg><span data-zh="复制">Copy</span></button>
+                  <span class="sr" id="result" role="status"></span>
+                </div>
+              </li>
+              <li><h3 data-zh="打开项目">Open a project</h3>
+                <p data-zh="在左栏打开已有会话，或点击目录旁的加号，选择 CLI 并发送第一条消息。">Resume a thread in the sidebar, or click the plus next to a folder, choose a CLI and send your first message.</p></li>
+            </ol>
+          </div>
+          <div id="portable">
+            <h3 class="fallback" data-zh="运行便携版">Run the portable build</h3>
+            <ol>
+              <li><h3 data-zh="配置本机 CLI">Set up a local CLI</h3>
+                <p data-zh="在 Windows x64 上安装要使用的 CLI，并在终端确认可以正常使用。便携版无需另装 Node.js。">Install your preferred CLI on Windows x64 and check that it works in a terminal. The portable build includes the runtime.</p></li>
+              <li><h3 data-zh="解压整个目录">Extract the entire folder</h3>
+                <p data-zh="保留所有配套文件，在解压目录内运行 AgentWorkbench.exe，窗口标题为「会话工作台」。">Keep all files together. Run AgentWorkbench.exe from the extracted folder and look for the “会话工作台” window.</p></li>
+              <li><h3 data-zh="选择工作目录">Choose a folder</h3>
+                <p data-zh="打开工作台发现的目录，或点「项目与目录」旁的加号添加目录。选择已有会话或新建一条。">Pick an existing project or use the plus next to “项目与目录” to add one. Open a conversation or start a new one.</p></li>
+            </ol>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="shell reference block" id="guide" aria-labelledby="guide-title">
+      <div class="manual">
+        <h2 class="section-title" id="guide-title" data-zh="使用指南">Field guide</h2>
+        <img src="./images/guide.webp" srcset="./images/guide-small.webp 560w, ./images/guide.webp 1000w" sizes="(max-width: 990px) 310px, 480px" loading="lazy" width="1000" height="500" alt="">
+      </div>
+      <div>
+        <details>
+          <summary data-zh="设置项目默认值">Set project defaults</summary>
+          <p data-zh="右键目录，打开「项目偏好」，选择新会话默认使用的 Agent 和连接。已打开的会话保留各自的设置。">Right-click a folder and open “项目偏好” to set a default agent and connection for new conversations. Existing threads keep their own settings.</p>
+        </details>
+        <details>
+          <summary data-zh="切换模型和执行模式">Change models and permissions</summary>
+          <p data-zh="在输入框下方选择连接、模型和执行模式，设置从下一轮生效。可选模式因 CLI 而异。发送前先确认工作目录和文件写入范围。">Use the controls under the composer to choose a connection, model and execution mode for the next turn. Modes vary by CLI. Check the folder and write permissions before sending.</p>
+        </details>
+        <details>
+          <summary data-zh="附加文件和截图">Include files and screenshots</summary>
+          <p data-zh="将文件拖到输入区，或直接粘贴截图。附件会带上本机路径。支持图片的 Agent 还会收到内联图片。分享前请移除敏感内容。">Drop files into the composer or paste a screenshot. Attachments include local paths. Agents with image support also receive inline images. Check for sensitive data before sending.</p>
+        </details>
+        <details>
+          <summary data-zh="运行结束后返回工作台">Return to a background task</summary>
+          <p data-zh="默认关闭窗口后工作台仍在系统托盘运行。单击托盘图标恢复窗口，从「任务与审批」检查进度或重试失败草稿。要停止所有任务并关闭程序，请从托盘选择「退出」。">Closing the window normally leaves the app in the system tray. Click its icon to reopen it. Check progress or retry a failed draft under “任务与审批”. Choose “退出” from the tray to stop running tasks and quit.</p>
+        </details>
+      </div>
+    </section>
+
+    <section class="shell reference block" id="faq" aria-labelledby="faq-title">
+      <h2 class="section-title" id="faq-title" data-zh="常见问题">FAQ</h2>
+      <div>
+        <details>
+          <summary data-zh="需要安装全部 8 种 CLI 吗？">Do I need all eight CLIs?</summary>
+          <p data-zh="只需安装并配置要用的 CLI。跨 CLI Fork 还需要安装目标 CLI。会话发现和续聊能力受本机版本、登录状态和供应商配置影响。">Install and configure only the tools you use. A cross-CLI fork also requires the destination CLI. Available history and resume support depend on your versions, sign-in and provider settings.</p>
+        </details>
+        <details>
+          <summary data-zh="对话和密钥会去哪里？">Where do messages and keys go?</summary>
+          <p data-zh="工作台从本机读取历史，设置和密钥保存在应用数据目录，密钥受 Windows 账户保护。发送消息时，所选 CLI 可能把内容交给远程模型服务。请留意供应商的数据政策和费用。">The app reads local history and keeps settings and keys in its application data folder. Windows account protection covers saved keys. Your CLI may send prompts to a remote model provider. Its data policy and fees apply.</p>
+        </details>
+        <details>
+          <summary data-zh="续聊和 Fork 有什么区别？">How does a fork differ from a resume?</summary>
+          <p data-zh="续聊沿用原 CLI 的会话 ID。Fork 在另一个 CLI 中创建新会话，把所选对话文字随首条消息发给目标。它不会复制工具运行状态。若全部历史过长，可改选最近 6 轮。">Resuming keeps the original CLI session ID. A fork starts a new thread in another CLI with the selected text in the first prompt. Tool state stays behind. If the whole thread is too long, choose the last six turns.</p>
+        </details>
+        <details>
+          <summary data-zh="为什么有些历史能看却不能续聊？">Why can I read a thread but not resume it?</summary>
+          <p data-zh="先确认原 CLI 已登录，并且原工作目录仍可访问。如果其他窗口正在写入同一会话，先等它结束并释放会话，再重试。也可以另开分支继续。">Check that the original CLI is signed in and the project folder is accessible. If another window is writing to the session, let it finish and release the thread before retrying. You can also fork the conversation.</p>
+        </details>
+        <details>
+          <summary data-zh="如何制作、更新或移除便携版？">How do I build, update or remove the portable app?</summary>
+          <p data-zh="在源码目录完成 npm ci 后运行 npm run pack:win，终端会显示生成路径。更新前先从托盘退出，再将新包解压到独立目录。移除便携目录后，应用数据和各 CLI 的历史仍会保留。">After npm ci, run npm run pack:win from the source folder to print the build path. Quit via the tray before extracting a new build to a separate folder. Removing the portable folder leaves app data and each CLI’s history in place.</p>
+        </details>
+      </div>
+    </section>
+  </main>
+  <footer>
+    <div class="shell foot">
+      <a tabindex="0" class="brand" href="#top" translate="no"><img src="./mark.svg" width="40" height="37" alt="">Chimera Overdrive</a>
+      <a tabindex="0" href="https://github.com/Arcueid77">Arcueid77 <svg aria-hidden="true"><use href="#icon-github"/></svg></a>
+      <a tabindex="0" href="#guide" data-zh="使用指南">Guide</a>
+      <a tabindex="0" href="#faq" data-zh="常见问题">FAQ</a>
+      <a tabindex="0" href="#top"><span data-zh="返回顶部">Back to top</span><svg aria-hidden="true"><use href="#icon-up"/></svg></a>
+    </div>
+  </footer>
+  <dialog id="viewer" aria-labelledby="image-title">
+    <div class="tools">
+      <h2 id="image-title" aria-live="polite"></h2>
+      <button id="prev" aria-label="Previous screenshot" data-label="上一张截图"><svg aria-hidden="true"><use href="#icon-next"/></svg></button>
+      <button id="next" aria-label="Next screenshot" data-label="下一张截图"><svg aria-hidden="true"><use href="#icon-next"/></svg></button>
+      <button id="smaller" aria-label="Zoom out" data-label="缩小"><svg aria-hidden="true"><use href="#icon-minus"/></svg></button>
+      <button id="bigger" aria-label="Zoom in" data-label="放大"><svg aria-hidden="true"><use href="#icon-plus"/></svg></button>
+      <button id="close" aria-label="Close preview" data-label="关闭预览" autofocus><svg aria-hidden="true"><use href="#icon-close"/></svg></button>
+    </div>
+    <div id="canvas" tabindex="0" role="group" aria-label="Screenshot" data-label="截图"><img id="large" alt="" width="2368" height="1508"></div>
+  </dialog>
+</body>
+</html>
