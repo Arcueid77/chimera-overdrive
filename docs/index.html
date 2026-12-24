@@ -83,7 +83,7 @@
             <button data-lang="auto" data-zh="跟随浏览器">Use browser language</button>
           </div>
         </div>
-        <a tabindex="0" class="git" href="https://github.com/Arcueid77" aria-label="Arcueid77 on GitHub" data-label="作者 Arcueid77 的 GitHub 主页">
+        <a tabindex="0" class="git" href="https://github.com/Arcueid77/chimera-overdrive" aria-label="Chimera Overdrive on GitHub" data-label="Chimera Overdrive 的 GitHub 仓库">
           <svg aria-hidden="true"><use href="#icon-github"/></svg>
           <span translate="no">GitHub</span>
           <svg class="tiny" aria-hidden="true"><use href="#icon-out"/></svg>
@@ -118,7 +118,7 @@
       <section lang="zh-CN" class="shell fallback">
         <h2>Windows 多 CLI 会话工作台</h2>
         <p>按项目浏览 8 种编程 CLI 的会话。用 Ctrl+K 搜索消息，在原 CLI 续聊，或用「Fork 到…」将对话文字带到另一个 CLI。下面可以查看示例和操作步骤。</p>
-        <p>暂无公开下载。已有便携版请解压后运行 AgentWorkbench.exe。有源码访问权限的用户可在安装 Node.js 24 后依次运行 npm ci 和 npm start。请先安装并登录所需的 CLI。发送时，请确认目标服务商可以接收所选内容。</p>
+        <p>安装 Node.js 24 和所需的 CLI，完成登录后，<a href="https://github.com/Arcueid77/chimera-overdrive/archive/refs/heads/master.zip">下载源码 ZIP</a>。解压后在包含 package.json 的目录依次运行 npm ci 和 npm start。发送时，请确认目标服务商可以接收所选内容。</p>
       </section>
     </noscript>
     <div class="integrations">
@@ -210,8 +210,14 @@
       <div class="shell intro-grid">
         <div class="intro">
           <h2 id="start-title" class="section-title" data-zh="快速开始">Quick start</h2>
-          <p data-zh="目前为私有预览，暂无公开安装包。已有源码权限或拿到便携包的用户可按以下步骤运行。">Chimera Overdrive is in private preview. There’s no public download yet. Follow these steps if you have source access or a portable build.</p>
-          <a tabindex="0" class="jump" href="#guide"><span data-zh="查看使用指南">Read the guide</span><svg aria-hidden="true"><use href="#icon-next"/></svg></a>
+          <p data-zh="下载最新源码，在 Windows 上运行工作台。ZIP 包含主分支的代码，首次启动需要安装依赖。已有便携版可直接解压运行。">Run Chimera Overdrive on Windows from the latest source. The ZIP contains the default branch. If you already have a portable build, you can skip the dependency setup.</p>
+          <div class="setup-links">
+            <a tabindex="0" class="cta primary" href="https://github.com/Arcueid77/chimera-overdrive/archive/refs/heads/master.zip">
+              <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+              <span data-zh="下载源码 ZIP">Download source ZIP</span>
+            </a>
+            <a tabindex="0" class="jump" href="#guide"><span data-zh="查看使用指南">Read the guide</span><svg aria-hidden="true"><use href="#icon-next"/></svg></a>
+          </div>
         </div>
         <div class="setup">
           <div class="tabs js" id="builds" aria-label="Ways to run" data-label="选择运行方式">
@@ -224,7 +230,7 @@
               <li><h3 data-zh="准备 Windows 环境">Prepare Windows x64</h3>
                 <p data-zh="安装 Node.js 24 和至少一个编程 CLI，按该 CLI 的要求登录。">Install Node.js 24 and at least one coding CLI. Sign in to the CLI if required.</p></li>
               <li><h3 data-zh="运行工作台">Start the workbench</h3>
-                <p data-zh="在已获取的源码根目录打开终端，依次运行以下命令。">Open a terminal at the root of your source checkout. Run these commands in order.</p>
+                <p data-zh="解压源码 ZIP，在包含 package.json 的目录打开终端，依次运行以下命令。">Extract the ZIP. Open a terminal in the folder containing package.json and run these commands in order.</p>
                 <div class="command"><pre><code id="commands">npm ci
 npm start</code></pre>
                   <button class="js" id="copy"><svg aria-hidden="true"><use href="#icon-copy"/></svg><span data-zh="复制">Copy</span></button>
@@ -304,9 +310,9 @@ npm start</code></pre>
   <footer>
     <div class="shell foot">
       <a tabindex="0" class="brand" href="#top" translate="no"><img src="./mark.svg" width="40" height="37" alt="">Chimera Overdrive</a>
-      <a tabindex="0" href="https://github.com/Arcueid77">Arcueid77 <svg aria-hidden="true"><use href="#icon-github"/></svg></a>
+      <a tabindex="0" href="https://github.com/Arcueid77/chimera-overdrive"><svg aria-hidden="true"><use href="#icon-github"/></svg>GitHub</a>
       <a tabindex="0" href="#guide" data-zh="使用指南">Guide</a>
-      <a tabindex="0" href="#faq" data-zh="常见问题">FAQ</a>
+      <a tabindex="0" href="https://github.com/Arcueid77/chimera-overdrive/issues" data-zh="问题反馈">Issues</a>
       <a tabindex="0" href="#top"><span data-zh="返回顶部">Back to top</span><svg aria-hidden="true"><use href="#icon-up"/></svg></a>
     </div>
   </footer>

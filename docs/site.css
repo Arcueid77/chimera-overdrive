@@ -190,6 +190,8 @@ h1 {
 .start :focus-visible, dialog :focus-visible {outline-color: #ffbe79}
 .start p {color: #d4dce4; line-height: 1.85}
 .intro p {margin: 24px 0; max-width: 42ch}
+.setup-links {display: flex; align-items: center; flex-wrap: wrap; gap: 12px 24px}
+.setup-links .primary {font-size: 1rem; padding-inline: 1.35em}
 .jump {display: inline-flex; align-items: center; gap: .6em; min-height: 44px; font-weight: 800; color: var(--accent)}
 .jump:hover {color: #ffceab}
 .start .tabs {justify-content: flex-start; gap: 30px}
