@@ -327,7 +327,7 @@ export function readAntigravityIndex(entry, before, visit) {
         const end = offsets[i + 1]?.[1] ?? body.length;
         const text = body.subarray(step[1], end).toString("utf8").trim();
         if (text) result.set(String(step[0]) + "-" + role, {
-          step: step[0], role, text, tools: [], time: numberTime(row.recorded_at),
+          step: step[0], role, text, tools: [], time: numberTime(row.recorded_at), historyPosition: "step:" + step[0],
         });
       }
     };
@@ -468,11 +468,11 @@ async function reversePage(file, agent, size, before) {
   let oversize = false;
   let next = 0;
   let boundarySeen = false;
-  const accept = (left) => {
+  const accept = (left, offset) => {
     if (oversize || pending.length + left.length > maxLine) return;
     const raw = pending.length ? Buffer.concat([left, pending]) : left;
     const item = decodeHistory(agent, json(raw.toString("utf8")));
-    if (item) messages.push(item);
+    if (item) messages.push({ ...item, historyPosition: "byte:" + offset });
   };
 
   try {
@@ -488,7 +488,7 @@ async function reversePage(file, agent, size, before) {
         const newline = chunk.lastIndexOf(10, at - 1);
         if (newline < 0) break;
         const startOfLine = start + newline + 1;
-        accept(chunk.subarray(newline + 1, at));
+        accept(chunk.subarray(newline + 1, at), startOfLine);
         pending = Buffer.alloc(0);
         oversize = false;
         at = newline;
@@ -506,7 +506,7 @@ async function reversePage(file, agent, size, before) {
       }
       if (scanBytes >= searchWindow && boundarySeen) return { messages: messages.reverse(), before: next };
     }
-    accept(Buffer.alloc(0));
+    accept(Buffer.alloc(0), 0);
     return { messages: messages.reverse(), before: null };
   } finally { await handle.close(); }
 }
@@ -519,7 +519,7 @@ async function compressedPage(file, agent, before) {
     const row = decodeHistory(agent, json(line));
     if (!row) continue;
     if (accepted >= start) break;
-    ring[accepted % maxPage] = row;
+    ring[accepted % maxPage] = { ...row, historyPosition: "row:" + (accepted + 1) };
     accepted++;
     if (accepted % 500 === 0) await new Promise((resolve) => setImmediate(resolve));
   }
@@ -546,7 +546,7 @@ export async function visitCompressedHistory(entry, visit, signal) {
   for await (const line of forwardLines(source.file, true)) {
     signal?.throwIfAborted();
     const row = decodeHistory(entry.agent, json(line));
-    if (row) visit(row, ++ordinal);
+    if (row) { ordinal++; visit({ ...row, historyPosition: "row:" + ordinal }, ordinal); }
   }
   return true;
 }

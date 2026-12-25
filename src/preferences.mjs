@@ -12,8 +12,8 @@ import { agents, directory, directoryKey, home, isExecutionMode, maxPromptLength
 
 export const localConnection = "local";
 const initial = () => ({
-  directories: [], projects: {}, sessions: {}, connections: [], sessionViews: {}, failures: {},
-  closeToTray: true, appearance: "system",
+  directories: [], projects: {}, sessions: {}, connections: [], sessionViews: {}, failures: {}, pendingRuns: {},
+  closeToTray: true, notifications: true, appearance: "system",
   ui: { active: "", expanded: [], drafts: {}, forkDrafts: {}, attachments: {}, positions: {}, agent: "all" },
 });
 const object = (value) => value && typeof value === "object" && !Array.isArray(value) ? value : {};
@@ -44,6 +44,7 @@ export class Preferences {
         ...base, ...raw,
         directories: Array.isArray(raw.directories) ? raw.directories.filter(directory) : [],
         projects: object(raw.projects), sessions: object(raw.sessions), sessionViews: object(raw.sessionViews), failures: object(raw.failures),
+        pendingRuns: object(raw.pendingRuns),
         connections: Array.isArray(raw.connections) ? raw.connections.filter((conn) => conn && supportedProfile(conn.agent)) : [],
         ui: { ...base.ui, ...object(raw.ui), drafts: object(raw.ui?.drafts), forkDrafts: object(raw.ui?.forkDrafts),
           attachments: object(raw.ui?.attachments) },
@@ -57,6 +58,18 @@ export class Preferences {
   get tray() { return this.#state.closeToTray; }
   get ui() { return this.#state.ui; }
   get failures() { return this.#state.failures; }
+  get pendingRuns() { return this.#state.pendingRuns; }
+
+  async saveRun(run) {
+    this.#state.pendingRuns[run.id] = run;
+    await this.save();
+  }
+
+  async clearRun(id) {
+    if (!Object.hasOwn(this.#state.pendingRuns, id)) return;
+    delete this.#state.pendingRuns[id];
+    await this.save();
+  }
 
   snapshot() {
     const { connections, ...rest } = this.#state;
@@ -165,6 +178,13 @@ export class Preferences {
     await this.save();
   }
 
+  recentModel(agent, connection, cwd, model, scope) {
+    return Object.values(this.#state.sessions)
+      .filter((item) => item?.agent === agent && item.connection === connection && directoryKey(item.cwd) === directoryKey(cwd)
+        && item.modelInfo?.window && (!model || item.modelInfo.model === model) && (!scope || item.scope === scope))
+      .sort((a, b) => b.updated - a.updated)[0]?.modelInfo;
+  }
+
   forkInfo(entry) { return this.#state.sessions[entry.key]?.forkedFrom; }
 
   pendingFork(entry) {
@@ -198,10 +218,11 @@ export class Preferences {
     await this.save();
   }
 
-  async finishFork(key) {
+  async finishFork(key, report) {
     const fork = this.#state.sessions[key]?.forkedFrom;
     if (!fork?.pending) return;
     fork.pending = false;
+    if (report) fork.result = report;
     await this.save();
   }
 
@@ -254,6 +275,7 @@ export class Preferences {
 
   async settings(data) {
     if (typeof data.closeToTray === "boolean") this.#state.closeToTray = data.closeToTray;
+    if (typeof data.notifications === "boolean") this.#state.notifications = data.notifications;
     if (["system", "light", "dark"].includes(data.appearance)) this.#state.appearance = data.appearance;
     await this.save();
   }

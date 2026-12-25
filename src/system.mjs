@@ -84,6 +84,13 @@ export const agyDesktopDataDir = "antigravity";
 const win = process.platform === "win32";
 export const windowsPowerShell = path.join(process.env.SystemRoot || "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
 const execFileAsync = promisify(execFile);
+export function runCli(spec, args, { cwd, env = {}, remove = [], signal, timeout = 8000, maxBuffer = 4 * 1024 * 1024 } = {}) {
+  const variables = { ...process.env, ...env };
+  for (const key of remove) delete variables[key];
+  return execFileAsync(spec.command, [...spec.args, ...args], {
+    cwd, env: variables, signal, timeout, maxBuffer, encoding: "utf8", windowsHide: true,
+  });
+}
 const names = {
   claude: "claude", codex: "codex", opencode: "opencode", agy: "agy", gemini: "gemini", kimi: "kimi",
   minimax: "mcode", copilot: "copilot",

@@ -1,4 +1,5 @@
 import path from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { query } from "@anthropic-ai/claude-agent-sdk";
 import { fullText } from "../history.mjs";
 import { inlineImages } from "../content.mjs";
@@ -34,7 +35,7 @@ export async function runClaude(context) {
   const model = selected.model || runtime.model;
   const cli = executable("claude");
   if (!cli) throw new Error("未发现 Claude Code CLI。");
-  const scope = entry?.scope || process.env.CLAUDE_CONFIG_DIR || path.join(home, ".claude");
+  const scope = entry?.scope || context.forkOrigin?.scope || process.env.CLAUDE_CONFIG_DIR || path.join(home, ".claude");
   const env = { ...process.env, CLAUDE_CONFIG_DIR: scope };
   delete env.ELECTRON_RUN_AS_NODE;
   const abortController = new AbortController();
@@ -47,15 +48,27 @@ export async function runClaude(context) {
   const known = new Map();
   const tools = new Map();
   let sawResult = false;
+  let observedModel = model;
   const ready = Promise.withResolvers();
 
   async function* input() {
     if (!await ready.promise) return;
     const images = await inlineImages(context.attachments);
+    let prompt = context.prompt;
+    if (context.preparePrompt && !signal.aborted) {
+      const usage = await Promise.race([
+        Promise.resolve().then(() => active.getContextUsage({ detail: "summary" })).catch(() => null),
+        delay(3200, null, { ref: false }),
+      ]);
+      const report = { model: usage?.model || model, window: usage?.rawMaxTokens ?? usage?.maxTokens, maxInput: usage?.maxTokens };
+      if (report.window) context.reportModel?.(report);
+      prompt = await context.preparePrompt(report, images.length);
+    }
     if (signal.aborted) return;
-    const content = images.length ? [{ type: "text", text: context.prompt },
-      ...images.map(({ mimeType, data }) => ({ type: "image", source: { type: "base64", media_type: mimeType, data } }))] : context.prompt;
-    context.dispatched?.();
+    const content = images.length ? [{ type: "text", text: prompt },
+      ...images.map(({ mimeType, data }) => ({ type: "image", source: { type: "base64", media_type: mimeType, data } }))] : prompt;
+    await context.dispatched?.();
+    if (signal.aborted) return;
     yield { type: "user", message: { role: "user", content },
       parent_tool_use_id: null, session_id: entry?.nativeId || "" };
   }
@@ -91,6 +104,7 @@ export async function runClaude(context) {
     for await (const event of active) {
       // Model-related stream warnings are informational. Only a terminal result/exit fails a turn.
       if (event.type === "system" && event.subtype === "init") {
+        observedModel = event.model || observedModel;
         if (entry && event.session_id && event.session_id !== entry.nativeId) {
           throw new Error("Claude Code 返回了不同的会话 ID。");
         }
@@ -103,7 +117,10 @@ export async function runClaude(context) {
       if (event.type === "stream_event" && !event.parent_tool_use_id) {
         const part = event.event;
         if (part.type === "message_start") {
-          if (part.message?.model) context.reportModel?.({ model: part.message.model });
+          if (part.message?.model) {
+            observedModel = part.message.model;
+            context.reportModel?.({ model: observedModel });
+          }
           if (activeMessageId) known.set(activeMessageId, streamed);
           activeMessageId = part.message?.id || "";
           streamed = "";
@@ -141,6 +158,8 @@ export async function runClaude(context) {
           await context.bind(scope, event.session_id);
         }
         sawResult = true;
+        const modelUsage = event.modelUsage?.[observedModel];
+        if (modelUsage?.contextWindow) context.reportModel?.({ model: observedModel, ...modelUsage });
         if (event.is_error || event.subtype !== "success") {
           const errors = (event.errors || []).filter((value) => typeof value === "string");
           throw new Error(errors.join(" ") || event.result || "Claude Code 本轮未完成（" + event.subtype + "）。");

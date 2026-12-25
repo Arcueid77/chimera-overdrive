@@ -142,6 +142,7 @@ export async function readAcp(entry, before, { signal, visit } = {}) {
   const flush = () => {
     if (!message) return;
     if (count < limit) {
+      message.historyPosition = "row:" + (count + 1);
       ring[count % pageSize] = message;
       count++;
       visit?.(message, count);
@@ -202,16 +203,22 @@ export async function runAcp(context) {
   const { agent, entry, cwd, runtime, signal, executionMode } = context;
   let nativeId = entry?.nativeId;
   let accepting = false;
+  let currentUsage;
   const launchArgs = [];
   if (agent === "gemini" && executionMode) launchArgs.push("--approval-mode", executionMode);
   if (agent === "gemini" && context.modelSelection?.model) launchArgs.push("--model", context.modelSelection.model);
   if (agent === "copilot" && executionMode === "accept-edits") launchArgs.push("--allow-tool=write");
 
   const { rpc, capabilities } = await attach(agent, {
-    cwd, agyDataDir: entry?.agyDataDir, launchArgs, env: runtime.env, remove: runtime.remove, secrets: runtime.secrets,
+    cwd, agyDataDir: entry?.agyDataDir || context.forkOrigin?.agyDataDir, launchArgs, env: runtime.env, remove: runtime.remove, secrets: runtime.secrets,
     notification(method, params) {
-      if (method !== "session/update" || !accepting || params.sessionId !== nativeId) return;
+      if (method !== "session/update" || params.sessionId !== nativeId) return;
       const update = params.update || {};
+      if (update.sessionUpdate === "usage_update" && update.size) {
+        currentUsage = update;
+        context.reportModel?.({ window: update.size });
+      }
+      if (!accepting) return;
       if (update.sessionUpdate === "agent_message_chunk" && update.content?.type === "text") {
         context.delta(update.content.text);
       }
@@ -255,14 +262,17 @@ export async function runAcp(context) {
     const changed = await applyExecutionMode(rpc, nativeId, state || {}, agent, executionMode);
     if (changed?.configOptions) state = { ...state, configOptions: changed.configOptions };
     state = await applyModelSelection(rpc, nativeId, state || {}, context.modelSelection, agent);
-    context.reportModel?.(acpModelReport(state));
+    const report = acpModelReport({ ...state, usage: currentUsage || state?.usage });
+    context.reportModel?.(report);
+    if (signal.aborted) return;
+    const images = capabilities.promptCapabilities?.image ? await inlineImages(context.attachments) : [];
+    const prompt = context.preparePrompt ? await context.preparePrompt(report, images.length) : context.prompt;
     if (signal.aborted) return;
     accepting = true;
-    const images = capabilities.promptCapabilities?.image ? await inlineImages(context.attachments) : [];
+    await context.dispatched?.();
     if (signal.aborted) return;
-    context.dispatched?.();
     const result = await rpc.call("session/prompt", { sessionId: nativeId,
-      prompt: [{ type: "text", text: context.prompt }, ...images.map(({ mimeType, data }) => ({ type: "image", mimeType, data }))],
+      prompt: [{ type: "text", text: prompt }, ...images.map(({ mimeType, data }) => ({ type: "image", mimeType, data }))],
     }, 4 * 60 * 60 * 1000);
     if (result?.stopReason === "refusal") throw new Error("Agent 拒绝了此请求。");
   } finally {

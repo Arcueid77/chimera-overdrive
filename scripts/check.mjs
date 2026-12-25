@@ -6,13 +6,14 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { zstdCompressSync } from "node:zlib";
-import { displayHandoffPrompt, handoffPrompt } from "../src/handoff.mjs";
+import { collectHandoff, displayHandoffPrompt, handoffPrompt, planHandoff } from "../src/handoff.mjs";
 import { maxPromptLength } from "../src/system.mjs";
 import { SessionCatalog, groupProjects, readHistory } from "../src/history.mjs";
 import { Preferences, localProviderName } from "../src/preferences.mjs";
 import { Workbench } from "../src/workbench.mjs";
 import { applyModelSelection } from "../src/adapters/acp.mjs";
 import { acpModelReport } from "../src/model-options.mjs";
+import { captureWorktree, collectTurnChanges, makeDetachedWorktree, TurnChanges } from "../src/turn-changes.mjs";
 import { displayAttachments, inlineImages, previewReference, promptWithAttachments, resolveReference, saveClipboardImage, verifyAttachments } from "../src/content.mjs";
 
 for (const folder of ["src", "ui", "scripts"]) {
@@ -173,11 +174,22 @@ assert.ok(recent.indexOf("source-user-2") < recent.indexOf("source-answer-7"));
 assert.equal(displayHandoffPrompt(recent), prompt);
 const all = await handoffPrompt(readSource, { ...fork, range: "all" }, prompt);
 assert.match(all, /source-user-0/);
-const longSource = async () => ({ messages: [{ role: "user", text: "A\n".repeat(maxPromptLength) }], before: null });
-await assert.rejects(handoffPrompt(longSource, { ...fork, range: "all" }, prompt), /超出发送长度/);
-const limited = await handoffPrompt(longSource, fork, prompt);
-assert.ok(limited.length <= maxPromptLength);
-assert.match(limited, /按长度保留/);
+const longDialogue = [...dialogue, { role: "assistant", text: "A\n".repeat(maxPromptLength) + "last constraint" }];
+const limited = planHandoff(longDialogue, { ...fork, range: "all" }, prompt, { window: 4096 });
+assert.ok(limited.compressed && limited.estimated <= limited.budget && limited.window === 4096);
+assert.match(limited.text, /source-user-0/);
+assert.match(limited.text, /last constraint/);
+assert.equal(displayHandoffPrompt(limited.text), prompt);
+assert.equal(planHandoff(dialogue, fork, prompt, { window: 8000 }).compressed, false);
+const anchored = await collectHandoff(readSource, { ...fork, range: "through", anchor: "source-user-3" }, null, (row) => row.text);
+assert.equal(anchored.at(-1).text, "source-user-3");
+const included = planHandoff([
+  { role: "user", text: "selected fixture", fingerprint: "available" },
+  { role: "assistant", text: "excluded fixture", fingerprint: "marked" },
+], { ...fork, range: "all", excluded: ["marked"], window: 8192 }, prompt);
+assert.match(included.text, /selected fixture/);
+assert.doesNotMatch(included.text, /excluded fixture/);
+assert.equal(included.source, "手动填写");
 
 await reloaded.addFolder(cwd);
 await reloaded.hideProject(cwd, true);
@@ -201,10 +213,20 @@ assert.equal(projected.pinned, true);
 assert.equal(projected.archived, false);
 assert.ok(projected.readiness.label);
 const firstMessage = (await workbench.history(target.key, 1)).messages[0];
+const checkpoint = { sourceKey: target.key, range: "through", anchor: firstMessage.forkFingerprint, window: 8192 };
+for (const agent of [target.agent, "kimi"]) {
+  const preview = await workbench.previewFork({ agent, fork: checkpoint });
+  assert.equal(preview.sourceMessages, 1, agent + " must stop at the selected message");
+  assert.deepEqual(preview.choices.map((item) => item.key), [firstMessage.forkFingerprint]);
+  assert.ok(preview.text.includes(firstMessage.text));
+}
 const hits = await workbench.searchMessages({ key: target.key, query: firstMessage.text });
 assert.ok(hits.results.length);
 const located = await workbench.historyMatch(hits.results[0]);
 assert.equal(located.messages[located.index].text, firstMessage.text);
+assert.equal((await workbench.searchMessages({ key: target.key, agent: "copilot", query: firstMessage.text })).results.length, 0);
+assert.ok((await workbench.searchMessages({ key: target.key, agent: "codex", query: firstMessage.text })).results.length);
+assert.ok((await workbench.exportSession(target.key, "json")).includes("可定位的旧会话"));
 const lastUser = (await workbench.history(target.key, null)).messages.findLast((row) => row.role === "user");
 await reloaded.saveFailure(target.key, { id: "uncertain-delivery", key: target.key, prompt: lastUser.text, dispatched: true,
   started: lastUser.time || Date.now(), attachments: [] });
@@ -212,6 +234,11 @@ await assert.rejects(workbench.retry({ key: target.key, id: "uncertain-delivery"
 const failureReload = new Preferences(reloaded.location);
 await failureReload.load();
 assert.equal(failureReload.failures[target.key].prompt, lastUser.text);
+await reloaded.saveRun({ id: "restart-fixture", key: target.key, agent: "codex", started: lastUser.time || Date.now(),
+  state: "starting", prompt: "未发出的工作", dispatched: false, tools: [], approvals: [] });
+await workbench.checkPending("restart-fixture");
+assert.equal(reloaded.pendingRuns["restart-fixture"], undefined);
+assert.match(reloaded.failures[target.key].error, /发送前中断/);
 
 const referenced = path.join(cwd, "引用文件.txt");
 await writeFile(referenced, "one\ntwo\n目标行\nfour\n", "utf8");
@@ -246,4 +273,36 @@ state = await applyModelSelection({ async call(method, params) {
 assert.deepEqual(changes, [["provider-model", "user-custom-model"], ["effort", "high"]]);
 assert.equal(acpModelReport(state).model, "user-custom-model");
 assert.equal(acpModelReport(state).effort, "high");
-process.stdout.write("Syntax, native history, project organization, failure recovery, message search, attachments, models, and fork handoff passed.\n");
+const gitFolder = path.join(testDirectory, "change-fixture");
+await mkdir(gitFolder);
+const git = (...args) => {
+  const run = spawnSync("git", ["-c", "user.name=Workbench Fixture", "-c", "user.email=fixture@example.test",
+    "-c", "core.autocrlf=false", ...args], { cwd: gitFolder, encoding: "utf8", windowsHide: true });
+  assert.equal(run.status, 0, run.stderr);
+  return run.stdout.trim();
+};
+git("init", "--quiet");
+await Promise.all(["unchanged.txt", "working.txt"].map((file) => writeFile(path.join(gitFolder, file), "committed\n")));
+git("add", "--", "unchanged.txt", "working.txt");
+const rootCommit = git("commit-tree", git("write-tree"), "-m", "Fixture baseline");
+git("update-ref", "--no-deref", "HEAD", rootCommit);
+await Promise.all(["unchanged.txt", "working.txt"].map((file) => writeFile(path.join(gitFolder, file), "preexisting\n")));
+const baseline = await captureWorktree(gitFolder);
+assert.ok(baseline);
+await writeFile(path.join(gitFolder, "working.txt"), "preexisting\nbetween-send-and-reply\n");
+const recorded = await collectTurnChanges(baseline);
+assert.deepEqual(recorded.files.map((item) => item.path), ["working.txt"]);
+assert.equal(recorded.files[0].preexisting, true);
+const changeStore = new TurnChanges(path.join(testDirectory, "changes-fixture.sqlite"));
+changeStore.save({ id: "turn", key: "session", started: Date.now() }, recorded);
+assert.match(await changeStore.diff("session", "turn", "working.txt"), /\+between-send-and-reply/);
+assert.equal(changeStore.list("session")[0].files[0].before, undefined);
+await changeStore.restore("session", "turn", "working.txt", () => assert.fail("A modification must not trash a file."));
+assert.equal(await (await import("node:fs/promises")).readFile(path.join(gitFolder, "working.txt"), "utf8"), "preexisting\n");
+await assert.rejects(changeStore.restore("session", "turn", "working.txt"), /又发生了变化/);
+const createdTree = path.join(testDirectory, "detached-worktree");
+await mkdir(createdTree);
+assert.equal(await makeDetachedWorktree(gitFolder, createdTree), createdTree);
+assert.equal(spawnSync("git", ["symbolic-ref", "-q", "HEAD"], { cwd: createdTree }).status, 1);
+changeStore.close();
+process.stdout.write("Native history, indexed search, export, recovery, attachments, model controls, context-aware forks, and turn diffs passed.\n");

@@ -4,22 +4,26 @@ import { inlineImages } from "../content.mjs";
 import { codexEfforts } from "../model-options.mjs";
 import { desktopCodexExecutable, directoryKey, executable, home, previewText } from "../system.mjs";
 
-export async function connectCodex({ cwd = home, runtime = {}, scope, cli = executable("codex"), notification, request } = {}) {
+export async function connectCodex({ cwd = home, runtime = {}, scope, cli = executable("codex"), notification, request,
+  timeout = 20000, signal } = {}) {
   if (!cli) throw new Error("未发现 Codex CLI。");
+  signal?.throwIfAborted();
   const rpc = new RpcProcess(cli, [...(runtime.args || []), "app-server"], {
     cwd, env: { ...runtime.env, ...(scope ? { CODEX_HOME: scope } : {}) },
     remove: runtime.remove, secrets: runtime.secrets, jsonrpc: false, notification, request,
   });
+  const stop = () => rpc.dispose();
+  signal?.addEventListener("abort", stop, { once: true });
   try {
     await rpc.call("initialize", { clientInfo: { name: "agent_workbench", title: "会话工作台", version: "0.1.0" },
       capabilities: { experimentalApi: true },
-    }, 20000);
+    }, timeout);
     rpc.notify("initialized");
     return rpc;
   } catch (error) {
     rpc.dispose();
     throw error;
-  }
+  } finally { signal?.removeEventListener("abort", stop); }
 }
 
 const approvalChoices = [
@@ -101,7 +105,7 @@ async function configuredProvider(rpc, cwd) {
 }
 
 export async function runCodex(context) {
-  const { entry, cwd, runtime, signal } = context;
+  const { entry, cwd, runtime, signal, forkSource } = context;
   const selected = context.modelSelection || {};
   const model = selected.model || runtime.model;
   const executionPolicy = executionPolicies[context.executionMode];
@@ -117,13 +121,16 @@ export async function runCodex(context) {
   let complete;
   const finished = new Promise((resolve) => { complete = resolve; });
   const streamed = new Set();
-  const scope = entry?.scope || process.env.CODEX_HOME || path.join(home, ".codex");
+  const scope = entry?.scope || context.forkOrigin?.scope || forkSource?.scope || process.env.CODEX_HOME || path.join(home, ".codex");
   const connection = {
     cwd, scope, runtime: selected.effort ? { ...runtime,
       args: [...(runtime.args || []), "-c", "model_reasoning_effort=" + JSON.stringify(selected.effort)] } : runtime,
     notification(method, payload) {
       if (payload.threadId && payload.threadId !== threadId) return;
       if (method === "thread/name/updated" && payload.threadName) context.title(payload.threadName);
+      if (method === "thread/tokenUsage/updated" && payload.tokenUsage?.modelContextWindow) {
+        context.reportModel?.({ window: payload.tokenUsage.modelContextWindow });
+      }
       if (!prompting || (turnId && payload.turnId && payload.turnId !== turnId)) return;
       if (method === "turn/started" && !turnId) turnId = payload.turn?.id;
       if (method === "item/agentMessage/delta") {
@@ -152,7 +159,9 @@ export async function runCodex(context) {
     // Otherwise Codex may reuse the provider ID recorded in the saved thread.
     const modelProvider = runtime.modelProvider || await configuredProvider(rpc, cwd);
     if (signal.aborted) return;
-    return rpc.call("thread/resume", { ...threadOptions, threadId, excludeTurns: true, modelProvider }, 90000);
+    return rpc.call(forkSource ? "thread/fork" : "thread/resume", {
+      ...threadOptions, threadId: forkSource?.nativeId || threadId, excludeTurns: true, modelProvider,
+    }, 90000);
   };
   const stop = () => {
     if (!turnId || rpc.closed) { rpc.dispose(); return; }
@@ -164,7 +173,7 @@ export async function runCodex(context) {
   try {
     if (signal.aborted) return;
     let result;
-    if (entry) {
+    if (entry || forkSource) {
       try { result = await resume(); }
       catch (error) {
         if (!unsupportedPaginatedHistory(error)) throw error;
@@ -184,19 +193,24 @@ export async function runCodex(context) {
     const actual = result?.thread?.id;
     if (!actual) throw new Error("Codex 没有返回会话 ID。");
     if (entry && actual !== threadId) throw new Error("Codex 返回了不同的会话 ID，发送已停止。");
+    if (forkSource && actual === forkSource.nativeId) throw new Error("Codex 未创建独立分支，发送已停止。");
     if (runtime.modelProvider && result.modelProvider && result.modelProvider !== runtime.modelProvider) {
       throw new Error("Codex 未应用所选供应商，发送已停止。");
     }
     threadId = actual;
     if (!entry) await context.bind(scope, threadId, { file: result.thread.path || "" });
-    context.reportModel?.({ model: result.model, effort: result.reasoningEffort, efforts: codexEfforts });
+    const report = { model: selected.model || result.model, effort: result.reasoningEffort, efforts: codexEfforts,
+      window: result.modelContextWindow || result.thread.modelContextWindow };
+    context.reportModel?.(report);
     if (signal.aborted) return;
     const images = await inlineImages(context.attachments);
+    const prompt = context.preparePrompt ? await context.preparePrompt(report, images.length) : context.prompt;
     if (signal.aborted) return;
     prompting = true;
-    context.dispatched?.();
+    await context.dispatched?.();
+    if (signal.aborted) return;
     const turn = await rpc.call("turn/start", {
-      threadId, input: [{ type: "text", text: context.prompt, text_elements: [] },
+      threadId, input: [{ type: "text", text: prompt, text_elements: [] },
         ...images.map((image) => ({ type: "localImage", path: image.path }))], ...turnPermissions,
       ...(selected.model ? { model: selected.model } : {}), ...(selected.effort ? { effort: selected.effort } : {}),
     }, 60000);

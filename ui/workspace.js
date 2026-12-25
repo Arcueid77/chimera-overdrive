@@ -61,6 +61,8 @@ let started = false;
 let saveTimer;
 let refreshTimer;
 let noticeTimer;
+let forkEstimateTimer;
+let forkEstimate;
 
 function notify(text) {
   get("notice").textContent = text;
@@ -72,7 +74,7 @@ function notify(text) {
 const current = () => sessions.get(view.active) || draftInfo.get(view.active);
 const forkDrafts = () => [...draftInfo.values()].filter((draft) => draft.fork);
 const forkFor = (entry) => entry?.fork || preferences.sessions[entry?.key]?.forkedFrom;
-const forkTargets = (source) => installed.filter((agent) => agent.installed && agent.id !== source.agent);
+const forkTargets = () => installed.filter((agent) => agent.installed);
 const agentInfo = (id) => installed.find((agent) => agent.id === id) || { name: id || "", color: "", glyph: "·" };
 const currentProject = () => byProject.get(current()?.project);
 const jobsFor = (key) => [...jobs.values()].filter((job) => job.key === key || job.draftKey === key || pendingRequests.get(job.request) === key);
@@ -345,9 +347,11 @@ function drawHistory() {
     return;
   }
   const older = page.before != null ? '<button class="secondary older" type="button" data-action="older">加载更早的消息</button>' : "";
+  const forkHere = currentEntry.cwd && forkTargets().length > 0;
   const content = page.items.map((entry, index) => '<div data-history-index="' + index + '"' +
     (index === page.match ? ' class="history-match"' : '') + '>' + (entry.role === "user" ? userMessage(entry.text, entry.attachments) :
-      assistant(entry.text, currentEntry.agent, entry.time, entry.tools)) + '</div>').join("");
+      assistant(entry.text, currentEntry.agent, entry.time, entry.tools)) + (forkHere && entry.forkFingerprint && entry.text
+      ? '<div class="history-actions"><button class="quiet" type="button" data-action="fork-at-message" data-index="' + index + '">从此处 Fork</button></div>' : "") + '</div>').join("");
   const empty = !content && page.before == null ? '<div class="callout">' +
     (page.missing ? "暂未找到本机记录。可用原 Agent 打开此会话。" : "这条会话暂无可预览的文字记录。") + "</div>" : "";
   target.innerHTML = older + (page.searchPage ? '<button class="secondary older" type="button" data-action="latest-history">回到最新消息</button>' : "") + content + empty;
@@ -381,7 +385,7 @@ function approvalCard(job, card) {
 function drawLive() {
   const target = get("live");
   const job = activeJob();
-  if (!job || !current() || (job.state === "completed" && alreadyInHistory(job))) {
+  if (!job || !current() || job.state === "recorded" || (job.state === "completed" && alreadyInHistory(job))) {
     if (target.childNodes.length) target.replaceChildren();
     return;
   }
@@ -389,6 +393,7 @@ function drawLive() {
   const focus = document.activeElement?.matches("input.answer") ? document.activeElement.dataset.card : null;
   const open = target.querySelector(".tool-log")?.open;
   const runningMessage = job.state === "starting" ? "正在连接 " + agentInfo(job.agent).name + "…" :
+    job.state === "queued" ? "已排队，由原 Codex 会话处理。" :
     job.state === "running" && !job.text ? "正在等待回复…" : "";
   const content = userMessage(job.prompt, job.attachments) +
     (job.text || job.tools.length ? assistant(job.text, job.agent, 0, job.tools, job.providerName || "本机 CLI") : "") +
@@ -409,11 +414,16 @@ function drawComposer() {
   const job = activeJob();
   const busy = onGoing(job);
   const attachments = view.attachments[entry.key] || [];
+  updateDraftContext(entry, attachments, busy);
   drawDraftAttachments(attachments, busy);
   const readiness = get("resume-state");
-  readiness.hidden = !entry.readiness || entry.readiness.state === "ready";
+  readiness.hidden = entry.draft || !entry.readiness;
   readiness.textContent = entry.readiness?.label || "";
-  readiness.title = entry.readiness?.detail || "";
+  readiness.title = entry.readiness?.detail || "查看原会话与 CLI 状态";
+  const queue = get("queue-original");
+  queue.hidden = entry.agent !== "codex" || entry.draft || entry.readiness?.state !== "busy";
+  queue.disabled = busy || attachments.length > 0 || !message.value.trim();
+  queue.title = "由原 Codex 窗口执行和审批，文字发送到同一条会话";
   get("composer-engine").innerHTML = glyph(entry.agent, true) + escape(agent.name);
   const connection = get("composer-connection");
   const selected = profilesFor(entry.agent).find((item) => item.id === savedProfile(entry));
@@ -459,6 +469,30 @@ function drawComposer() {
   growComposer();
 }
 
+function updateDraftContext(entry, attachments, busy) {
+  const button = get("draft-context");
+  button.hidden = !entry.fork || !!entry.fork.native || busy;
+  if (button.hidden || activeModal?.mode === "fork") return;
+  const data = { agent: entry.agent, connection: savedProfile(entry), modelSelection: selectedModel(entry),
+    fork: entry.fork, prompt: message.value, attachments, summaryOnly: true };
+  const signature = JSON.stringify([entry.key, data]);
+  if (forkEstimate?.signature === signature) return;
+  forkEstimate = { signature };
+  clearTimeout(forkEstimateTimer);
+  button.textContent = "检查目标上下文…";
+  forkEstimateTimer = setTimeout(async () => {
+    if (activeModal?.mode === "fork" || current()?.key !== entry.key) { forkEstimate = null; return; }
+    try {
+      const plan = await api.previewFork(data);
+      if (forkEstimate?.signature !== signature || current()?.key !== entry.key) return;
+      button.textContent = (plan.window ? "窗口 " + formatTokens(plan.window) : "窗口未知") + " · 约 " +
+        formatTokens(plan.estimated) + " tokens · " + (plan.compressed ? "发送时压缩历史" : "可直接带入历史");
+    } catch (error) {
+      if (forkEstimate?.signature === signature && current()?.key === entry.key) button.textContent = error.message;
+    }
+  }, 420);
+}
+
 function growComposer() {
   message.style.height = "auto";
   const capped = message.scrollHeight > 176;
@@ -475,10 +509,11 @@ function drawThread() {
   get("open-terminal").hidden = entry?.terminalAvailable === false || !!entry?.fork;
   const source = entry?.draft ? sessions.get(entry.fork?.sourceKey) : entry;
   const forkButton = get("open-fork");
-  forkButton.hidden = !source?.cwd || !forkRanges.length || !forkTargets(source).length;
+  forkButton.hidden = !!entry?.fork?.native || !source?.cwd || !forkRanges.length || !forkTargets().length;
   forkButton.textContent = entry?.fork ? "Fork 选项" : "Fork 到…";
   forkButton.disabled = !!entry?.draft && onGoing(activeJob());
   get("open-organize").hidden = !entry || (!!entry.draft && !entry.fork);
+  get("open-changes").hidden = !entry || !!entry.draft;
   get("crumb-project").textContent = currentProject()?.name || "本机工作区";
   if (!entry) return;
   get("crumb-thread").textContent = reader.scrollTop > 75 ? entry.title : entry.draft ? "新会话" : "会话";
@@ -503,8 +538,10 @@ function forkReference(entry) {
   const name = "Fork 自 " + (source?.title || fork.sourceTitle || agentInfo(fork.sourceAgent).name);
   const link = source ? '<button type="button" data-action="session" data-key="' + escape(source.key) +
     '" title="打开源会话">' + escape(name) + '</button>' : '<span>' + escape(name) + '</span>';
-  const range = (entry.draft || fork.pending) && forkRanges.find((option) => option.id === fork.range)?.label;
-  return link + (range ? '<span>' + escape(range) + ' · 随下次消息带入</span>' : "");
+  const range = (entry.draft || fork.pending) && (fork.native ? "复制 Codex 原生历史" : forkRanges.find((option) => option.id === fork.range)?.label);
+  const result = fork.result;
+  return link + (range ? '<span>' + escape(range) + ' · 随下次消息带入</span>' : "") + (result
+    ? '<span>' + (result.compressed ? "已摘录压缩" : "已带入历史") + ' · 约 ' + formatTokens(result.estimated) + ' tokens</span>' : "");
 }
 
 function mergeLatest(previous, fresh) {
@@ -623,14 +660,15 @@ function received(job) {
   }
 }
 
-async function submit(retryRecord = null) {
+async function submit(retryRecord = null, queueOriginal = false) {
   const entry = current();
   if (!entry) return;
   const active = activeJob();
-  if (onGoing(active)) { await api.stop(active.id); return; }
+  if (onGoing(active)) { if (!queueOriginal) await api.stop(active.id); return; }
   const prompt = message.value.trim();
   const attachments = view.attachments[entry.key] || [];
   if ((!prompt && !attachments.length) || get("send").disabled) return;
+  if (queueOriginal && (!prompt || attachments.length)) { notify("原会话队列只接收文字。"); return; }
   if (!entry.draft && pages.get(entry.key)?.searchPage) void getHistory(entry.key, { replace: true });
   const picker = get("execution-mode");
   const executionMode = get("execution-wrap").hidden ? "" : picker.value;
@@ -642,12 +680,13 @@ async function submit(retryRecord = null) {
   message.value = "";
   drawComposer();
   try {
-    const result = retryRecord
+    const result = queueOriginal ? await api.queueOriginal({ key: entry.key, prompt, request, attachments }) : retryRecord
       ? await api.retry({ key: retryRecord.key || retryRecord.draftKey, id: retryRecord.id, request,
         connection: savedProfile(entry), executionMode, modelSelection: selectedModel(entry) })
       : await api.send({ key: entry.draft ? "" : entry.key, draftKey: entry.draft ? entry.key : "", cwd: entry.cwd, agent: entry.agent,
         connection: savedProfile(entry), executionMode, prompt, request, attachments, modelSelection: selectedModel(entry), fork: entry.fork });
     if (!jobs.has(result.id)) received(result);
+    if (queueOriginal) { notify("文字已排队到原会话。"); refreshSoon(); }
     saveView();
     reader.scrollTop = reader.scrollHeight;
     message.focus();
@@ -675,49 +714,126 @@ const buttons = (action, label, before = "") =>
   '<div class="dialog-actions">' + before + '<button class="secondary" type="button" data-action="close-dialog">取消</button>' +
   '<button class="primary" type="button" data-action="' + action + '">' + label + "</button></div>";
 
-function showFork(source, draft) {
+const formatTokens = (number) => Number.isFinite(number) ? number.toLocaleString("zh-CN") : "–";
+
+function showFork(source, draft, messageAnchor) {
   if (!source?.cwd || source.draft) return;
-  const targets = forkTargets(source);
-  if (!targets.length) { notify("请先安装另一种 Agent 的 CLI。"); return; }
+  const targets = forkTargets();
+  if (!targets.length) { notify("请先安装一个可用于 Fork 的 Agent CLI。"); return; }
   if (draft && onGoing(activeJob())) return;
   const stored = preferences.projects[source.project] || {};
-  const defaultAgent = targets.find((agent) => agent.id === (draft?.agent || stored.agent))?.id || targets[0].id;
-  const selectedRange = draft?.fork.range || forkRanges[0]?.id;
+  const original = targets.find((agent) => agent.id === source.agent);
+  const alternatives = targets.filter((agent) => agent.id !== source.agent);
+  const preferred = draft?.agent || (messageAnchor ? source.agent : stored.agent);
+  const defaultAgent = targets.find((agent) => agent.id === preferred)?.id || (alternatives[0] || original).id;
+  const anchor = messageAnchor || draft?.fork.anchor || "";
+  const selectedRange = messageAnchor ? "through" : draft?.fork.range || forkRanges[0]?.id;
   const options = (items, currentId) => items.map((item) => '<option value="' + escape(item.id) + '"' +
     (item.id === currentId ? " selected" : "") + '>' + escape(item.label || item.name) + '</option>').join("");
-  showDialog("Fork 到另一 CLI", '<div class="dialog-sub">' + escape(source.title) + ' · ' + escape(source.cwd) + '</div>' +
-    '<label class="field">目标 CLI<select id="fork-target">' + options(targets, defaultAgent) + '</select></label>' +
+  const originalOption = original ? options([{ ...original, label: original.name + "（原 CLI）" }], defaultAgent)
+    : '<option disabled>' + escape(agentInfo(source.agent).name) + '（未安装）</option>';
+  const targetOptions = '<optgroup label="原 CLI">' + originalOption + '</optgroup>' + (alternatives.length
+    ? '<optgroup label="其他 CLI">' + options(alternatives, defaultAgent) + '</optgroup>' : "");
+  showDialog("Fork 会话", '<div class="dialog-sub">' + escape(source.title) + ' · ' + escape(source.cwd) + '</div>' +
+    '<label class="field">目标 CLI<select id="fork-target">' + targetOptions + '</select></label>' +
     '<label class="field">供应商连接<select id="fork-connection"></select></label>' +
     '<label class="field">执行模式<select id="fork-execution-mode"></select></label>' +
-    '<label class="field">历史范围<select id="fork-range">' + options(forkRanges, selectedRange) + '</select></label>' +
-    '<p class="dialog-sub">选中的对话文字会随目标会话的第一条消息发送。</p>' + buttons("create-fork", draft ? "应用到草稿" : "创建分支草稿"),
-    { mode: "fork", source, draft, stored });
+    '<label class="field">历史范围<select id="fork-range">' + options(forkRanges.filter((range) => range.id !== "through" || anchor), selectedRange) + '</select></label>' +
+    '<div class="fork-fields"><label class="field">目标模型<input id="fork-model" placeholder="沿用目标 CLI 的模型" maxlength="240" spellcheck="false"></label>' +
+    '<label class="field">手填窗口（可选）<input id="fork-window" type="number" min="1" step="1" placeholder="自动探测，单位 tokens" value="' + escape(draft?.fork.window) + '"></label></div>' +
+    '<div id="fork-preview" aria-live="polite"></div>' + buttons("create-fork", draft ? "应用到草稿" : "创建分支草稿"),
+    { mode: "fork", source, draft, stored, anchor, excluded: new Set(draft?.fork.excluded), shown: 80 });
   updateForkOptions(defaultAgent);
+  void previewFork();
 }
 
 function updateForkOptions(agent) {
   const state = activeModal;
   const previous = state.draft?.agent === agent ? state.draft : null;
-  get("fork-connection").innerHTML = connectionOptions(agent, previous?.connection || state.stored.connections?.[agent] || "local");
+  const original = state.source.agent === agent ? state.source : null;
+  const base = previous || original;
+  const settings = selectedModel(base);
+  get("fork-connection").innerHTML = connectionOptions(agent, base ? savedProfile(base) : state.stored.connections?.[agent] || "local");
   const mode = get("fork-execution-mode");
   mode.innerHTML = executionModeOptions(agent);
-  mode.value = previous?.executionMode || "";
+  mode.value = (previous ? previous.executionMode : preferences.sessions[original?.key]?.executionMode) || "";
+  get("fork-model").value = settings.model || "";
+  get("fork-window").value = previous?.fork.window || "";
+  state.effort = settings.effort || "";
+}
+
+function forkForm() {
+  const { source, anchor, excluded, effort } = activeModal;
+  const agent = get("fork-target").value;
+  return { agent, connection: get("fork-connection").value, executionMode: get("fork-execution-mode").value,
+    modelSelection: { model: get("fork-model").value.trim(), effort },
+    fork: { sourceKey: source.key, sourceTitle: source.title, sourceAgent: source.agent, range: get("fork-range").value,
+      ...(anchor ? { anchor } : {}), excluded: [...excluded],
+      ...(get("fork-window").value ? { window: Number(get("fork-window").value) } : {}) } };
+}
+
+async function previewFork() {
+  const state = activeModal;
+  if (state?.mode !== "fork") return;
+  const data = forkForm();
+  const request = crypto.randomUUID();
+  state.request = request;
+  const output = get("fork-preview");
+  const create = modal.querySelector('[data-action="create-fork"]');
+  state.showChoices = output.querySelector(".fork-choices")?.open || state.showChoices;
+  state.showText = output.querySelector(".fork-preview")?.open || state.showText;
+  output.textContent = "正在读取历史和目标模型窗口…";
+  create.disabled = true;
+  try {
+    const plan = await api.previewFork({ ...data, prompt: view.drafts[state.draft?.key], attachments: view.attachments[state.draft?.key] });
+    if (activeModal !== state || state.request !== request) return;
+    state.plan = plan;
+    drawForkPreview(state, data.agent);
+    create.disabled = false;
+  } catch (error) {
+    if (activeModal === state && state.request === request) output.innerHTML = '<p class="callout error">' + escape(error.message) + '</p>';
+  }
+}
+
+function drawForkPreview(state, agent) {
+  const plan = state.plan;
+  const label = plan.window ? "上下文窗口 " + formatTokens(plan.window) : "目标窗口未知，使用保守预算";
+  const choices = plan.choices.slice(-state.shown).map((row) => '<label class="check"><input type="checkbox" data-fork-message="' +
+    escape(row.key) + '"' + (state.excluded.has(row.key) ? "" : " checked") + '><span>' +
+    (row.role === "user" ? "你 · " : "回复 · ") + escape(row.excerpt) + '</span></label>').join("");
+  get("fork-preview").innerHTML = '<div class="callout fork-budget"><strong>' + escape(plan.model || agentInfo(agent).name) + '</strong>' +
+    (agent === state.source.agent ? '<span>在原 CLI 新建会话，带入所选历史</span>' : "") +
+    '<span>' + escape(label + " · " + plan.source) + '</span><span>' + escape("预估发送 " + formatTokens(plan.estimated) + " / " +
+    formatTokens(plan.budget) + " tokens，所选历史原始约 " + formatTokens(plan.historyTokens) + " tokens") + '</span><span>' +
+    (plan.compressed ? "发送前会在本机摘录压缩" : "按当前内容可直接带入") + '</span></div>' +
+    '<details class="fork-choices"' + (state.showChoices ? " open" : "") + '><summary>选择消息（' + plan.sourceMessages + '/' + plan.choices.length +
+    '）</summary><div class="search-results">' + choices + '</div>' + (plan.choices.length > state.shown ?
+      '<button class="secondary" type="button" data-action="more-fork-messages">显示更早的消息</button>' : "") + '</details>' +
+    '<details class="fork-preview"' + (state.showText ? " open" : "") + '><summary>查看将带入的上下文</summary><pre>' + escape(plan.text) + '</pre></details>';
 }
 
 function createForkDraft() {
   const { source, draft } = activeModal;
-  const agent = get("fork-target").value;
-  const range = get("fork-range").value;
-  if (!forkTargets(source).some((target) => target.id === agent) || !forkRanges.some((item) => item.id === range)) {
+  const { agent, connection, executionMode, modelSelection, fork } = forkForm();
+  const { range } = fork;
+  if (!forkTargets().some((target) => target.id === agent) || !forkRanges.some((item) => item.id === range)) {
     throw new Error("请选择目标 CLI 和历史范围。");
   }
   const key = draft?.key || "draft:fork:" + crypto.randomUUID();
   draftInfo.set(key, {
     key, project: source.project, cwd: source.cwd, agent, title: "分支草稿 · " + source.title, draft: true,
-    modelSelection: draft?.agent === agent ? draft.modelSelection : undefined,
-    connection: get("fork-connection").value, executionMode: get("fork-execution-mode").value,
-    fork: { sourceKey: source.key, sourceTitle: source.title, sourceAgent: source.agent, range, draftKey: key },
+    modelSelection, connection, executionMode,
+    fork: { ...fork, draftKey: key },
   });
+  choose(key, true);
+}
+
+function createNativeFork(source) {
+  if (!source?.cwd || source.agent !== "codex" || source.draft) return;
+  const key = "draft:fork:" + crypto.randomUUID();
+  draftInfo.set(key, { key, project: source.project, cwd: source.cwd, agent: "codex", title: "Codex 分支 · " + source.title,
+    draft: true, modelSelection: selectedModel(source), connection: savedProfile(source), executionMode: preferences.sessions[source.key]?.executionMode || "",
+    fork: { sourceKey: source.key, sourceTitle: source.title, sourceAgent: source.agent, range: "all", native: true, draftKey: key } });
   choose(key, true);
 }
 
@@ -750,7 +866,8 @@ function projectPreferences(project) {
     '<label class="check"><input type="checkbox" id="pin-project"' + (saved.pinned ? " checked" : "") +
     '>将这个目录置顶</label>' + buttons("save-project", "保存偏好",
       '<button type="button" class="secondary" data-action="hide-project">' + (saved.hidden ? "显示目录" : "隐藏目录") + '</button>' +
-      (project.manual ? '<button type="button" class="secondary" data-action="remove-project">移除手动登记</button>' : "")), { mode: "project", project });
+      (project.manual ? '<button type="button" class="secondary" data-action="remove-project">移除手动登记</button>' : "") +
+      '<button type="button" class="secondary" data-action="create-worktree">从当前提交开独立目录</button>'), { mode: "project", project });
 }
 
 function sidebarFilter() {
@@ -766,14 +883,18 @@ function organizeSession(entry) {
     if (!entry.fork) return;
     showDialog("分支草稿", '<div class="dialog-sub">' + escape(entry.title) + '</div>' +
       '<div class="dialog-actions"><button class="secondary" type="button" data-action="discard-fork">放弃草稿</button>' +
-      '<button class="primary" type="button" data-action="edit-fork">Fork 选项</button></div>', { mode: "organize", entry });
+      (entry.fork.native ? "" : '<button class="primary" type="button" data-action="edit-fork">Fork 选项</button>') + '</div>', { mode: "organize", entry });
     modal.querySelector('[data-action="discard-fork"]').disabled = jobsFor(entry.key).some(onGoing);
     return;
   }
   showDialog("会话操作", '<label class="field">工作台标题<input id="session-view-title" maxlength="160" value="' + escape(entry.title) + '"></label>' +
     '<label class="check"><input id="session-view-pinned" type="checkbox"' + (entry.pinned ? " checked" : "") + '>置顶会话</label>' +
     '<label class="check"><input id="session-view-archived" type="checkbox"' + (entry.archived ? " checked" : "") + '>归档到工作台</label>' +
-    buttons("save-session-view", "应用", entry.cwd && forkTargets(entry).length ?
+    '<div class="dialog-actions session-export"><button type="button" class="secondary" data-action="export-session" data-key="' +
+    escape(entry.key) + '" data-format="md">导出 Markdown</button><button type="button" class="secondary" data-action="export-session" data-key="' +
+    escape(entry.key) + '" data-format="json">导出 JSON</button>' + (entry.cwd && entry.agent === "codex" && agentInfo("codex").installed
+      ? '<button type="button" class="secondary" data-action="native-fork">Codex 原生 Fork</button>' : "") + '</div>' +
+    buttons("save-session-view", "应用", entry.cwd && forkTargets().length ?
       '<button type="button" class="secondary start" data-action="fork-from-menu">Fork 到…</button>' : ""),
     { mode: "organize", entry });
 }
@@ -801,13 +922,14 @@ function taskEntries() {
   const activeKeys = new Set(live.map((job) => job.key || job.draftKey).filter(Boolean));
   const tasks = new Map(Object.values(preferences.failures || {}).filter((job) => !activeKeys.has(job.key || job.draftKey))
     .map((job) => [job.id, job]));
+  for (const job of Object.values(preferences.pendingRuns || {})) tasks.set(job.id, { ...job, persisted: true });
   for (const job of live) tasks.set(job.id, job);
-  const order = { waiting: 0, failed: 1, running: 2, starting: 3 };
-  return [...tasks.values()].sort((a, b) => order[a.state] - order[b.state] || b.started - a.started);
+  const order = { waiting: 0, failed: 1, unverified: 2, received: 3, queued: 4, queueing: 5, running: 6, starting: 7, recorded: 8 };
+  return [...tasks.values()].sort((a, b) => (order[a.state] ?? 9) - (order[b.state] ?? 9) || b.started - a.started);
 }
 
 function drawTaskCount() {
-  const tasks = taskEntries();
+  const tasks = taskEntries().filter((task) => task.state !== "recorded");
   const count = get("task-count");
   count.hidden = !tasks.length;
   count.textContent = tasks.length > 99 ? "99+" : String(tasks.length);
@@ -815,12 +937,15 @@ function drawTaskCount() {
 }
 
 function showTasks() {
-  const label = { waiting: "待审批", failed: "失败", running: "运行中", starting: "启动中" };
+  const label = { waiting: "待审批", failed: "失败", running: "运行中", starting: "启动中", queueing: "正在交给原会话",
+    queued: "已排队", received: "原会话已接收，等待回复", unverified: "需要核对原会话", recorded: "原会话已写回回复" };
   const rows = taskEntries().map((job) => {
     const entry = sessions.get(job.key) || draftInfo.get(job.draftKey);
     const title = entry?.title || (job.prompt || "启动会话").slice(0, 65);
     const id = escape(job.id);
-    const action = job.state === "failed" ? '<button type="button" class="secondary" data-action="retry-task" data-job="' + id +
+    const action = job.persisted ? (job.state === "recorded" ? "" : '<button type="button" class="secondary" data-action="check-run" data-job="' + id + '">核对原会话</button>') +
+      '<button type="button" class="quiet" data-action="dismiss-run" data-job="' + id + '">关闭记录</button>' :
+      job.state === "failed" ? '<button type="button" class="secondary" data-action="retry-task" data-job="' + id +
       '">重试发送</button><button type="button" class="quiet" data-action="dismiss-task" data-job="' + id + '">关闭记录</button>' :
       '<button type="button" class="secondary" data-action="stop-task" data-job="' + id + '">停止</button>';
     return '<section class="task-item"><strong>' + escape(title) + '</strong><small>' + escape(agentInfo(job.agent).name) + ' · ' +
@@ -828,7 +953,7 @@ function showTasks() {
       (job.approvals || []).map((card) => approvalCard(job, card)).join("") +
       '<div class="dialog-actions"><button type="button" class="secondary start" data-action="open-task" data-job="' + id + '">打开会话</button>' + action + '</div></section>';
   }).join("");
-  showDialog("任务与审批", rows || '<p class="dialog-sub">当前没有待审批、运行中或失败的任务。</p>', { mode: "tasks" });
+  showDialog("任务与审批", rows || '<p class="dialog-sub">没有待处理的任务。</p>', { mode: "tasks" });
 }
 
 function openTask(job) {
@@ -841,6 +966,40 @@ function openTask(job) {
   }
   choose(key, true);
   return true;
+}
+
+async function inspectSession() {
+  const entry = current();
+  if (!entry || entry.draft) return;
+  const info = await api.inspectSession(entry.key);
+  if (current()?.key !== entry.key) return;
+  const rows = [["原 CLI", info.agent], ["本机版本", info.version || (info.installed ? "CLI 未报告版本" : "未安装")],
+    ["原目录", info.cwd ? "可访问" : "不可访问"], ["会话状态", info.readiness?.label || "待复查"],
+    ...(info.queued ? [["原会话队列", "支持文字，沿用原窗口的执行与审批"]] : [])];
+  showDialog("续聊诊断", rows.map(([name, value]) => '<div class="diagnostic-row"><strong>' + escape(name) +
+    '</strong><span>' + escape(value) + '</span></div>').join("") + (info.error ? '<p class="callout error">' + escape(info.error) + '</p>' : ''),
+    { mode: "diagnostic" });
+}
+
+function drawChanges(state) {
+  const selected = state.turns.find((turn) => turn.id === state.selected);
+  const items = selected?.files.map((file) => '<button class="search-hit" type="button" data-action="change-file" data-path="' + escape(file.path) +
+    '"><strong>' + escape(file.path) + '</strong><small>' + escape({ added: "新增", deleted: "删除", modified: "修改" }[file.kind]) +
+    (file.preexisting ? " · 本轮前已有改动" : "") + '</small></button>').join("") || "";
+  showDialog("本轮工作区改动", '<p class="dialog-sub">记录工作台运行前后的 Git 文件差异。并行任务可能出现在同一份快照里。</p>' + (selected ?
+    '<label class="field">轮次<select id="change-turn">' + state.turns.map((turn) => '<option value="' + escape(turn.id) + '"' +
+      (turn.id === state.selected ? ' selected' : '') + '>' + escape(new Date(turn.started).toLocaleString() + " · " + turn.files.length + " 个文件") +
+      '</option>').join("") + '</select></label><div class="search-results">' + items + '</div>' +
+      (selected.skipped ? '<p class="dialog-sub">另有 ' + selected.skipped + ' 个路径未能读取或超出预览范围。</p>' : '') +
+      '<pre id="turn-diff" class="diff-preview" hidden></pre><button type="button" id="restore-change" class="secondary" data-action="restore-change" hidden>恢复到本轮前</button>' :
+      '<p class="dialog-sub">这条会话暂无工作台记录的 Git 改动。</p>'), state);
+}
+
+async function showChanges() {
+  const key = current()?.key;
+  if (!key) return;
+  const turns = await api.changes(key);
+  if (current()?.key === key) drawChanges({ mode: "changes", key, turns, selected: turns[0]?.id });
 }
 
 async function createDraft() {
@@ -937,7 +1096,13 @@ function showMessageSearch(currentOnly = false, query = "") {
   const entry = current()?.draft ? null : current();
   showDialog("搜索消息正文", '<label class="field">搜索范围<select id="message-search-scope">' +
     '<option value="">全部本机会话</option>' + (entry ? '<option value="' + escape(entry.key) + '"' +
-      (currentOnly ? ' selected' : '') + '>当前会话</option>' : '') + '</select></label>' +
+    (currentOnly ? ' selected' : '') + '>当前会话</option>' : '') + '</select></label>' +
+    '<div class="fork-fields"><label class="field">项目<select id="search-by-project"><option value="">全部项目</option>' +
+    projects.map((project) => '<option value="' + escape(project.id) + '">' + escape(project.name) + '</option>').join("") +
+    '</select></label><label class="field">Agent<select id="search-by-agent"><option value="">全部 Agent</option>' +
+    installed.map((agent) => '<option value="' + escape(agent.id) + '">' + escape(agent.name) + '</option>').join("") +
+    '</select></label><label class="field">开始日期<input id="search-from" type="date"></label>' +
+    '<label class="field">结束日期<input id="search-until" type="date"></label></div>' +
     '<input id="message-search-text" class="search-field" aria-label="搜索消息正文" maxlength="200" value="' + escape(query) +
     '" placeholder="输入消息里的关键词" spellcheck="false">' +
     '<div class="dialog-actions"><button class="primary" type="button" data-action="run-text-search">搜索</button></div>' +
@@ -954,7 +1119,9 @@ async function runMessageSearch() {
   const target = get("message-search-results");
   target.innerHTML = '<p class="dialog-sub">正在读取本机会话…</p>';
   try {
-    const answer = await api.searchMessages({ query, key: get("message-search-scope").value, request });
+    const answer = await api.searchMessages({ query, key: get("message-search-scope").value, request,
+      project: get("search-by-project").value, agent: get("search-by-agent").value,
+      from: get("search-from").value, until: get("search-until").value });
     if (activeModal !== state || state.request !== request) return;
     target.innerHTML = answer.results.map((hit) => '<button type="button" class="result text-result" data-action="message-hit" data-key="' + escape(hit.key) +
       '" data-before="' + escape(hit.before) + '" data-ordinal="' + escape(hit.ordinal) + '" data-index="' + escape(hit.index) +
@@ -1007,7 +1174,8 @@ function settings() {
     [["system", "跟随系统"], ["light", "浅色"], ["dark", "深色"]].map(([id, label]) =>
       '<option value="' + id + '"' + (id === theme ? " selected" : "") + ">" + label + "</option>").join("") +
     '</select></label><label class="check"><input type="checkbox" id="close-tray"' + (preferences.closeToTray ? " checked" : "") +
-    '>点关闭时留在 Windows 系统托盘</label>' + buttons("save-settings", "保存"), { mode: "settings" });
+    '>点关闭时留在 Windows 系统托盘</label><label class="check"><input type="checkbox" id="system-notifications"' +
+    (preferences.notifications !== false ? " checked" : "") + '>在后台时通知待审批、失败和完成</label>' + buttons("save-settings", "保存"), { mode: "settings" });
 }
 
 async function act(button) {
@@ -1038,6 +1206,48 @@ async function act(button) {
     case "reveal-reference": if (activeModal?.path) await api.revealReference(activeModal.path); break;
     case "sidebar-filter": sidebarFilter(); break;
     case "tasks": showTasks(); break;
+    case "inspect-session": await inspectSession(); break;
+    case "turn-changes": await showChanges(); break;
+    case "change-file": {
+      const state = activeModal;
+      if (state?.mode !== "changes") break;
+      const request = crypto.randomUUID();
+      state.request = request;
+      const output = get("turn-diff");
+      const restore = get("restore-change");
+      restore.hidden = true;
+      output.textContent = "正在生成文件差异…";
+      output.hidden = false;
+      const diff = await api.changeDiff({ key: state.key, id: state.selected, path: button.dataset.path });
+      if (activeModal === state && state.request === request && output.isConnected) {
+        output.textContent = diff;
+        const file = state.turns.find((turn) => turn.id === state.selected)?.files.find((item) => item.path === button.dataset.path);
+        restore.dataset.path = button.dataset.path;
+        restore.hidden = !file || file.binary;
+      }
+      break;
+    }
+    case "restore-change": {
+      const state = activeModal;
+      if (state?.mode !== "changes") break;
+      const restored = await api.restoreChange({ key: state.key, id: state.selected, path: button.dataset.path });
+      if (restored) { button.hidden = true; notify("文件已恢复到本轮前。"); }
+      break;
+    }
+    case "create-worktree": {
+      const folder = await api.createWorktree(activeModal?.project?.cwd);
+      if (folder) {
+        applySnapshot(await api.list());
+        const item = projects.find((entry) => entry.cwd === folder);
+        if (item) projectLaunch(item);
+      }
+      break;
+    }
+    case "export-session": {
+      const output = await api.exportSession(button.dataset.key, button.dataset.format);
+      if (output) notify("会话已导出。");
+      break;
+    }
     case "sidebar": document.querySelector(".workspace").classList.toggle("sidebar-hidden", !sidebarHidden()); break;
     case "close-dialog": dialog.close(); break;
     case "add-directory": {
@@ -1067,9 +1277,26 @@ async function act(button) {
     case "new": projectLaunch(project); break;
     case "create": await createDraft(); break;
     case "fork": {
+      clearTimeout(forkEstimateTimer);
+      forkEstimate = null;
       const entry = current();
       const draft = entry?.fork ? entry : null;
       showFork(draft ? sessions.get(draft.fork.sourceKey) : entry, draft);
+      break;
+    }
+    case "fork-at-message": {
+      const source = current();
+      const row = pages.get(source?.key)?.items[Number(button.dataset.index)];
+      if (row?.forkFingerprint) showFork(source, null, row.forkFingerprint);
+      break;
+    }
+    case "native-fork": createNativeFork(activeModal?.entry); break;
+    case "more-fork-messages": {
+      const state = activeModal;
+      if (state?.mode !== "fork" || !state.plan) break;
+      state.shown += 80;
+      state.showChoices = true;
+      drawForkPreview(state, get("fork-target").value);
       break;
     }
     case "create-fork": createForkDraft(); break;
@@ -1146,7 +1373,8 @@ async function act(button) {
     }
     case "settings": settings(); break;
     case "save-settings":
-      preferences = await api.settings({ appearance: get("theme").value, closeToTray: get("close-tray").checked });
+      preferences = await api.settings({ appearance: get("theme").value, closeToTray: get("close-tray").checked,
+        notifications: get("system-notifications").checked });
       dialog.close(); break;
     case "sources": sources(); break;
     case "refresh":
@@ -1160,6 +1388,9 @@ async function act(button) {
     case "older": await getHistory(view.active, { older: true }); break;
     case "retry-history": await getHistory(view.active, { replace: true }); break;
     case "send": await submit(); break;
+    case "queue-original": await submit(null, true); break;
+    case "check-run": applySnapshot(await api.checkRun(button.dataset.job), { refreshHistory: true }); showTasks(); break;
+    case "dismiss-run": applySnapshot(await api.dismissRun(button.dataset.job)); showTasks(); break;
     case "open-task": openTask(taskEntries().find((job) => job.id === button.dataset.job)); break;
     case "stop-task": await api.stop(button.dataset.job); break;
     case "retry-task": {
@@ -1261,7 +1492,15 @@ document.addEventListener("change", async (event) => {
     drawTree();
     saveView();
   }
-  if (target.id === "fork-target" && activeModal?.mode === "fork") updateForkOptions(target.value);
+  if (activeModal?.mode === "fork" && ["fork-target", "fork-connection", "fork-range", "fork-model", "fork-window"].includes(target.id)) {
+    if (target.id === "fork-target") updateForkOptions(target.value);
+    void previewFork();
+  }
+  if (activeModal?.mode === "fork" && target.dataset.forkMessage) {
+    if (target.checked) activeModal.excluded.delete(target.dataset.forkMessage);
+    else activeModal.excluded.add(target.dataset.forkMessage);
+    void previewFork();
+  }
   if (target.id === "execution-mode") {
     const entry = current();
     if (!entry || onGoing(activeJob())) return;
@@ -1273,6 +1512,11 @@ document.addEventListener("change", async (event) => {
     drawComposer();
   }
   if (target.id === "edit-agent") get("auth-field").hidden = target.value !== "claude";
+  if (target.id === "change-turn" && activeModal?.mode === "changes") {
+    activeModal.selected = target.value;
+    activeModal.request = null;
+    drawChanges(activeModal);
+  }
   if (target.name === "new-agent" && activeModal?.mode === "launch") {
     get("launch-connection").innerHTML = connectionOptions(target.value, activeModal.stored.connections?.[target.value] || "local");
   }

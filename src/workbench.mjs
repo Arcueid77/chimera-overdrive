@@ -6,14 +6,18 @@ import { SessionCatalog, groupProjects, readAntigravityIndex, readHistory, visit
 import { acpAgents, listAcp, readAcp, runAcp } from "./adapters/acp.mjs";
 import { runClaude } from "./adapters/claude.mjs";
 import { runCodex } from "./adapters/codex.mjs";
-import { displayHandoffPrompt, forkRanges, forkSelection, handoffPrompt } from "./handoff.mjs";
-import { matchMessage, messageIdentity, replayMatches } from "./message-search.mjs";
+import { enqueueCodex, queueExecutable } from "./codex-queue.mjs";
+import { collectHandoff, displayHandoffPrompt, forkRanges, forkSelection, planHandoff } from "./handoff.mjs";
+import { forkMessageIdentity, matchMessage, messageIdentity } from "./message-search.mjs";
+import { MessageIndex } from "./message-index.mjs";
+import { captureWorktree, collectTurnChanges, makeDetachedWorktree, TurnChanges } from "./turn-changes.mjs";
 import { attachmentRefs, displayAttachments, promptWithAttachments, verifyAttachments } from "./content.mjs";
-import { modelReport, modelSelection } from "./model-options.mjs";
+import { contextLimits, modelReport, modelSelection } from "./model-options.mjs";
+import { targetContext } from "./target-context.mjs";
 import { localConnection, localProviderName } from "./preferences.mjs";
 import {
   agents, agyDesktopDataDir, claudeRetentionDays, desktopCodexExecutable, directory, directoryKey, executable, isDirectory, isExecutionMode,
-  maxPromptLength, previewText, projectId, safeError, windowsPowerShell,
+  maxPromptLength, previewText, projectId, runCli, safeError, windowsPowerShell,
 } from "./system.mjs";
 
 const running = new Set(["starting", "running", "waiting"]);
@@ -27,6 +31,7 @@ function resumeIssue(message) {
   if (/active writer|already (?:in use|locked)|占用/.test(message.toLowerCase())) return "busy";
   if (/auth(?:entication)? required|unauthenticated|not logged in|sign in|登录|401\b/i.test(message)) return "login";
   if (/trajectory not found|no rollout found|记录不可用/i.test(message)) return "unavailable";
+  if (/paginated_threads|分页历史|版本.*不支持|unsupported protocol/i.test(message)) return "version";
   return "";
 }
 
@@ -47,9 +52,16 @@ export class Workbench {
   #jobs = new Map();
   #subscriptions = [];
   #messageSearch;
+  #forkPreview;
+  #forkHistory;
+  #targetProbe;
+  #checkingRuns;
+  #queuing = new Set();
 
   constructor(preferences, publish, version = "") {
     this.preferences = preferences;
+    this.messageIndex = new MessageIndex(path.join(path.dirname(preferences.location), "message-index.sqlite"));
+    this.turnChanges = new TurnChanges(path.join(path.dirname(preferences.location), "turn-changes.sqlite"));
     this.publish = publish;
     this.version = version;
     const discoveryHome = process.env.AGENT_WORKBENCH_DISCOVERY_HOME;
@@ -72,6 +84,9 @@ export class Workbench {
     for (const timer of this.#subscriptions) clearInterval(timer);
     this.#subscriptions.length = 0;
     this.cancelSearch();
+    this.#forkPreview?.abort();
+    this.messageIndex.close();
+    this.turnChanges.close();
   }
 
   async refresh() {
@@ -83,7 +98,10 @@ export class Workbench {
 
   refreshDisk() {
     if (this.#scan) return this.#scan;
-    this.#scan = this.catalog.scan().then(() => this.publish("catalog", null))
+    this.#scan = this.catalog.scan().then(() => {
+      this.publish("catalog", null);
+      void this.checkPending().catch((error) => this.publish("error", safeError(error)));
+    })
       .catch(() => {}).finally(() => { this.#scan = null; });
     return this.#scan;
   }
@@ -131,7 +149,7 @@ export class Workbench {
       } else {
         const issue = failure?.resumeIssue || (agent.state === "error" ? resumeIssue(agent.detail || "") : "");
         if (issue) readiness = {
-          state: issue, label: { busy: "上次被占用", login: "需要登录", unavailable: "上次恢复失败" }[issue],
+          state: issue, label: { busy: "上次被占用", login: "需要登录", unavailable: "上次恢复失败", version: "CLI 版本不兼容" }[issue],
           detail: failure?.error || agent.detail || "",
         };
       }
@@ -165,7 +183,69 @@ export class Workbench {
     const page = indexed ?? await (acpAgents.includes(entry.agent) ? readAcp(entry, before, { signal }) : readHistory(entry, before));
     if (includeHandoff) return page;
     const fork = this.preferences.forkInfo(entry);
-    return { ...page, messages: page.messages.map((row) => displayMessage(row, fork)) };
+    return { ...page, messages: page.messages.map((row) => {
+      const displayed = displayMessage(row, fork);
+      return { ...displayed, fingerprint: messageIdentity(displayed), forkFingerprint: forkMessageIdentity(displayed) };
+    }) };
+  }
+
+  async #readFork(fork, signal) {
+    const source = this.catalog.get(fork.sourceKey);
+    if (!source) throw new Error("找不到可读取的源会话历史。");
+    const key = JSON.stringify([source.key, source.updated, fork.range, fork.anchor]);
+    if (this.#forkHistory?.key === key) return this.#forkHistory.messages;
+    const fingerprint = (row) => forkMessageIdentity(displayMessage(row, this.preferences.forkInfo(source)));
+    const readPage = async (before) => {
+      if (before != null || (!source.historyDb && !acpAgents.includes(source.agent) && !source.file?.endsWith(".zst"))) {
+        return this.history(source.key, before, { includeHandoff: true, signal });
+      }
+      const messages = [];
+      const visit = (row) => { signal?.throwIfAborted(); messages.push(row); };
+      if (source.historyDb && readAntigravityIndex(source, null, visit)) return { messages, before: null };
+      if (acpAgents.includes(source.agent)) {
+        const page = await readAcp(source, null, { signal, visit });
+        return { messages, before: null, missing: page.missing };
+      }
+      if (await visitCompressedHistory(source, visit, signal)) return { messages, before: null };
+      return this.history(source.key, before, { includeHandoff: true, signal });
+    };
+    const messages = await collectHandoff(readPage, fork, signal, fingerprint);
+    this.#forkHistory = { key, messages };
+    return messages;
+  }
+
+  async #targetContext(agent, cwd, connection, runtime, selection, fork, signal, scope) {
+    const model = selection.model || runtime.model || "";
+    const key = JSON.stringify([agent, cwd, connection, model, fork.window, scope]);
+    if (this.#targetProbe?.key === key && Date.now() - this.#targetProbe.checked < 30000) return this.#targetProbe.capability;
+    const capability = await targetContext({ agent, cwd, model, runtime, window: fork.window, signal, scope, root: this.catalog.home,
+      observed: this.preferences.recentModel(agent, connection, cwd, model, scope) });
+    this.#targetProbe = { key, capability, checked: Date.now() };
+    return capability;
+  }
+
+  async previewFork(input) {
+    const fork = forkSelection(input.fork);
+    const source = fork && this.catalog.get(fork.sourceKey);
+    if (!source?.cwd || !Object.hasOwn(agents, input.agent)) {
+      throw new Error("请选择源会话和目标 CLI。");
+    }
+    const original = source.agent === input.agent ? source : null;
+    const connection = this.preferences.resolveConnection(input.agent, input.connection || (original && this.preferences.binding(original)));
+    const runtime = this.preferences.runtime(input.agent, connection);
+    this.#forkPreview?.abort();
+    const controller = new AbortController();
+    this.#forkPreview = controller;
+    const target = { ...fork, sourceAgent: source.agent, sourceTitle: source.title };
+    const attachments = attachmentRefs(input.attachments);
+    const prompt = typeof input.prompt === "string" ? input.prompt.slice(0, maxPromptLength) : "";
+    const [messages, capacity] = await Promise.all([this.#readFork(target, controller.signal),
+      this.#targetContext(input.agent, source.cwd, connection, runtime,
+        modelSelection(input.modelSelection ?? (original && this.preferences.modelSelection(original))), target, controller.signal, original?.scope)]);
+    const plan = planHandoff(messages, target, promptWithAttachments(prompt, attachments), capacity,
+      attachments.filter((item) => item.mimeType?.startsWith("image/")).length);
+    if (input.summaryOnly) { const { text, ...summary } = plan; return summary; }
+    return { ...plan, choices: messages.map((row) => ({ key: row.fingerprint, role: row.role, excerpt: previewText(row.text, 130) })) };
   }
 
   cancelSearch(request) {
@@ -180,57 +260,93 @@ export class Workbench {
     const controller = new AbortController();
     this.#messageSearch = { request, controller };
     const signal = controller.signal;
-    const sessions = this.catalog.list().filter((entry) => !input.key || input.key === entry.key);
+    const sessions = this.catalog.list().filter((entry) => (!input.key || input.key === entry.key)
+      && (!input.project || input.project === entry.project) && (!input.agent || input.agent === entry.agent));
+    const from = input.from && /^\d{4}-\d{2}-\d{2}$/.test(input.from) ? Date.parse(input.from + "T00:00:00") : 0;
+    const until = input.until && /^\d{4}-\d{2}-\d{2}$/.test(input.until) ? new Date(input.until + "T00:00:00") : null;
+    const to = until ? until.setDate(until.getDate() + 1) : 0;
+    if (from && to && from >= to) throw new Error("开始日期须早于或等于结束日期。");
     const sessionViews = this.preferences.snapshot().sessionViews;
     const limit = 50;
-    const results = [];
+    const fresh = [];
+    const changed = [];
     let skipped = 0;
     try {
       for (const item of sessions) {
-        signal.throwIfAborted();
         const entry = this.catalog.get(item.key);
+        if (!entry) continue;
+        if (this.messageIndex.fresh(entry)) fresh.push(entry.key);
+        else changed.push(entry);
+      }
+      let hits = this.messageIndex.find(fresh, query, from, to, limit + 1);
+      for (const entry of changed) {
+        if (hits.length > limit) break;
+        signal.throwIfAborted();
         try {
-          const matches = await this.#findInSession(entry, query, limit - results.length, signal);
-          if (!matches) { skipped++; continue; }
-          const title = sessionViews[entry.key]?.title || entry.title;
-          for (const match of matches) results.push({ ...match, key: entry.key, title, agent: entry.agent });
+          const messages = await this.#collectHistory(entry, signal);
+          if (!messages) { skipped++; continue; }
+          this.messageIndex.replace(entry, messages);
+          const added = this.messageIndex.find([entry.key], query, from, to, limit + 1);
+          hits = hits.concat(added).sort((a, b) => b.recorded - a.recorded).slice(0, limit + 1);
         } catch (error) {
           if (signal.aborted) throw error;
           skipped++;
         }
-        if (results.length >= limit) break;
       }
-      return { results, skipped, limited: results.length >= limit };
+      const results = hits.slice(0, limit).flatMap((hit) => {
+        const entry = this.catalog.get(hit.session);
+        if (!entry) return [];
+        return [{ ...matchMessage({ text: hit.body, role: hit.role, time: hit.recorded }, query), fingerprint: hit.fingerprint,
+          key: entry.key, title: sessionViews[entry.key]?.title || entry.title, agent: entry.agent,
+          before: hit.cursor, index: hit.position, ordinal: hit.ordinal }];
+      });
+      return { results, skipped, limited: hits.length > limit };
     } finally {
       if (this.#messageSearch?.controller === controller) this.#messageSearch = null;
     }
   }
 
-  async #findInSession(entry, query, limit, signal) {
+  async #collectHistory(entry, signal) {
     const fork = this.preferences.forkInfo(entry);
-    const display = (row) => displayMessage(row, fork);
-    const matches = replayMatches(query, limit, display);
-    if (entry.historyDb && readAntigravityIndex(entry, null, matches.visit)) return matches.results();
+    const collected = [];
+    const push = (raw, location) => {
+      const row = displayMessage(raw, fork);
+      collected.push({ row: { ...row, fingerprint: messageIdentity(row) }, ...location });
+    };
+    const visit = (row, ordinal) => push(row, { ordinal, before: ordinal + 30 });
+    if (entry.historyDb && readAntigravityIndex(entry, null, visit)) return collected;
     if (acpAgents.includes(entry.agent)) {
-      const page = await readAcp(entry, null, { signal, visit: matches.visit });
-      return page.missing ? null : matches.results();
+      const page = await readAcp(entry, null, { signal, visit });
+      return page.missing ? null : collected;
     }
-    if (await visitCompressedHistory(entry, matches.visit, signal)) return matches.results();
-    const results = [];
+    if (await visitCompressedHistory(entry, visit, signal)) return collected;
+    const pages = [];
     let before = null;
     do {
-      signal.throwIfAborted();
+      signal?.throwIfAborted();
       const page = await readHistory(entry, before);
       if (page.missing) return null;
-      for (let index = page.messages.length - 1; index >= 0; index--) {
-        const match = matchMessage(display(page.messages[index]), query);
-        if (match) results.push({ ...match, before, index });
-        if (results.length >= limit) return results;
-      }
+      pages.push({ before, messages: page.messages });
       if (page.before == null || (before != null && page.before >= before)) break;
       before = page.before;
     } while (true);
-    return results;
+    for (const page of pages.reverse()) page.messages.forEach((row, index) => push(row, { before: page.before, index }));
+    return collected;
+  }
+
+  async exportSession(key, format) {
+    const entry = this.catalog.get(key);
+    if (!entry) throw new Error("找不到要导出的会话。");
+    const messages = await this.#collectHistory(entry);
+    if (!messages) throw new Error("这条会话的原生历史当前不可读取。");
+    const title = this.preferences.snapshot().sessionViews[entry.key]?.title || entry.title;
+    const rows = messages.map(({ row: { fingerprint, ...row } }) => row);
+    if (format === "json") return JSON.stringify({ title, agent: agents[entry.agent].name, messages: rows }, null, 2) + "\n";
+    return "# " + title.replace(/\s+/g, " ") + "\n\n" + rows.map((row) => {
+      const heading = row.role === "user" ? "用户" : agents[entry.agent].name;
+      const tools = (row.tools || []).map((tool) => "- " + tool.title + (tool.text ? "\n\n" + tool.text : "")).join("\n\n");
+      return "## " + heading + "\n\n" + (row.text || "") + (tools ? "\n\n" + tools : "");
+    }).join("\n\n") + "\n";
   }
 
   async historyMatch(input) {
@@ -268,6 +384,119 @@ export class Workbench {
     await this.preferences.bind(entry, this.preferences.binding(entry), undefined, undefined, selection);
   }
 
+  async inspectSession(key) {
+    const entry = this.catalog.get(key);
+    if (!entry) throw new Error("找不到原会话。");
+    const cli = executable(entry.agent);
+    const cwd = isDirectory(entry.cwd);
+    const version = cli && cwd ? await runCli(cli, ["--version"], { cwd: entry.cwd, timeout: 4500 })
+      .then((result) => previewText(result.stdout || result.stderr, 180), () => "") : "";
+    const stored = this.preferences.failures[entry.key];
+    const readiness = this.snapshot().projects.flatMap((project) => project.sessions).find((session) => session.key === key)?.readiness;
+    return { agent: agents[entry.agent].name, version, cwd, installed: !!cli, historyMode: entry.historyMode || "",
+      found: !!entry.nativeId, readiness, error: stored?.error || "",
+      queued: entry.agent === "codex" && cwd ? !!await queueExecutable(entry.cwd) : false };
+  }
+
+  changes(key) {
+    if (!this.catalog.get(key)) throw new Error("找不到原会话。");
+    return this.turnChanges.list(key);
+  }
+
+  changeDiff(input) {
+    if (!this.catalog.get(input.key)) throw new Error("找不到原会话。");
+    return this.turnChanges.diff(input.key, input.id, input.path);
+  }
+
+  restoreChange(input, trash) {
+    const entry = this.catalog.get(input.key);
+    if (!entry) throw new Error("找不到原会话。");
+    if ([...this.#jobs.values()].some((job) => running.has(job.state) && directoryKey(job.cwd) === directoryKey(entry.cwd))) {
+      throw new Error("请等待当前工作目录的任务结束再恢复文件。");
+    }
+    return this.turnChanges.restore(input.key, input.id, input.path, trash);
+  }
+
+  async newWorktree(cwd, destination) {
+    const folder = await makeDetachedWorktree(this.knownProject(cwd), destination);
+    await this.preferences.addFolder(folder);
+    this.publish("catalog", null);
+    return folder;
+  }
+
+  async queue(input) {
+    const entry = this.catalog.get(input.key);
+    const prompt = typeof input.prompt === "string" ? input.prompt.trim() : "";
+    if (!entry || entry.agent !== "codex" || !isDirectory(entry.cwd)) throw new Error("请选择本机 Codex 原会话。");
+    if (!prompt || prompt.length > maxPromptLength || attachmentRefs(input.attachments).length) {
+      throw new Error("原会话队列只接收文字，请先移除附件或缩短内容。");
+    }
+    if (this.#sessionRunning(entry.key)) throw new Error("这条会话正在由工作台运行。");
+    if (Object.values(this.preferences.pendingRuns).some((item) => item.key === entry.key && item.prompt === prompt
+      && ["queueing", "queued", "received", "unverified"].includes(item.state))) throw new Error("同一条消息已有排队或待核对记录。");
+    const run = { id: randomUUID(), key: entry.key, request: input.request, agent: entry.agent, cwd: entry.cwd,
+      prompt, started: Date.now(), state: "queueing", transport: "queue", dispatched: false, tools: [], approvals: [] };
+    this.#queuing.add(run.id);
+    try {
+      await this.preferences.saveRun(run);
+      const cli = await queueExecutable(entry.cwd);
+      if (!cli) throw new Error("本机 Codex CLI 和桌面版都没有可用的队列命令。");
+      const latest = await this.history(entry.key, null).catch(() => null);
+      run.previousUser = latest?.messages.findLast((row) => row.role === "user")?.fingerprint || "";
+      run.dispatched = true;
+      await this.preferences.saveRun(run);
+      run.receipt = await enqueueCodex(cli, entry, prompt);
+      run.state = "queued";
+      await this.preferences.saveRun(run);
+      await this.preferences.clearFailure(entry.key);
+      this.publish("catalog", null);
+      return run;
+    } catch (error) {
+      if (!run.dispatched) await this.preferences.clearRun(run.id);
+      else {
+        await this.preferences.saveRun({ ...run, state: "unverified", error: "未能确认队列是否接收，已保留待核对记录。" });
+        this.publish("catalog", null);
+      }
+      if (run.dispatched) throw new Error("未能确认排队结果。请先从任务与审批核对原会话。");
+      throw error;
+    } finally { this.#queuing.delete(run.id); }
+  }
+
+  checkPending(id) {
+    if (this.#checkingRuns) return this.#checkingRuns;
+    this.#checkingRuns = this.#reconcileRuns(id).finally(() => { this.#checkingRuns = null; });
+    return this.#checkingRuns;
+  }
+
+  async #reconcileRuns(id) {
+    for (const record of Object.values(this.preferences.pendingRuns)) {
+      if ((id && record.id !== id) || this.#jobs.has(record.id) || this.#queuing.has(record.id) || record.state === "recorded") continue;
+      if (!record.dispatched) {
+        await this.preferences.saveFailure(record.key || record.draftKey, { ...record, state: "failed", error: "上次在发送前中断。" });
+        await this.preferences.clearRun(record.id);
+        this.publish("catalog", null);
+        continue;
+      }
+      const page = record.key ? await this.history(record.key, null).catch(() => null) : null;
+      const rows = page?.messages || [];
+      const match = rows.findLastIndex((row) => row.role === "user" && row.text?.trim() === record.prompt
+        && (row.time >= record.started - 2000 || (!row.time && record.previousUser && row.fingerprint !== record.previousUser)));
+      let state = record.state === "queued" ? "queued" : "unverified";
+      if (match >= 0) {
+        const later = rows.slice(match + 1);
+        const nextUser = later.findIndex((row) => row.role === "user");
+        const replies = nextUser < 0 ? later : later.slice(0, nextUser);
+        state = replies.some((row) => row.role === "assistant" && row.text) ? "recorded" : "received";
+      }
+      if (state !== record.state && this.preferences.pendingRuns[record.id] === record) {
+        await this.preferences.saveRun({ ...record, state, error: "" });
+        this.publish("catalog", null);
+        if (state === "recorded") this.publish("run", { ...record, state, text: "" });
+      }
+    }
+    return this.snapshot();
+  }
+
   #publicJob(job) {
     return {
       id: job.id, request: job.request, key: job.key, agent: job.agent,
@@ -275,6 +504,7 @@ export class Workbench {
       state: job.state, text: job.text, error: job.error, connection: job.connection, providerName: job.providerName,
       draftKey: job.draftKey, executionMode: job.executionMode, fork: job.fork, attachments: job.attachments,
       modelSelection: job.modelSelection, modelInfo: job.modelInfo,
+      handoff: job.handoff,
       tools: [...job.tools.values()], approvals: [...job.approvals.values()].map((item) => item.card),
     };
   }
@@ -329,7 +559,9 @@ export class Workbench {
     }
     const source = selection ? this.catalog.get(selection.sourceKey) : null;
     if (selection && !source?.cwd) throw new Error("找不到带工作目录的源会话。");
-    if (source?.agent === agent) throw new Error("请选择另一种 CLI 继续分支。");
+    if (selection?.native && (source?.agent !== "codex" || agent !== "codex")) {
+      throw new Error("完整的 Codex 原生分支需要以 Codex 会话为源和目标。");
+    }
     if (entry && source && projectId(entry.cwd) !== projectId(source.cwd)) throw new Error("源会话的工作目录已变化。");
     const fork = source ? { ...selection, sourceAgent: source.agent, sourceTitle: source.title, pending: true } : null;
     const cwd = this.knownProject(entry?.cwd || source?.cwd || input.cwd);
@@ -340,12 +572,13 @@ export class Workbench {
     if (entry && this.#sessionRunning(entry.key)) {
       throw new Error("这条会话仍在运行。请等待本轮完成。");
     }
+    const defaults = entry || (source?.agent === agent ? source : null);
     const connection = this.preferences.resolveConnection(agent,
-      input.connection || (entry ? this.preferences.binding(entry) : this.preferences.project(cwd).connections?.[agent]));
+      input.connection || (defaults ? this.preferences.binding(defaults) : this.preferences.project(cwd).connections?.[agent]));
     if (input.connection && input.connection !== connection) throw new Error("所选供应商连接已不可用。");
-    const executionMode = input.executionMode ?? (entry ? this.preferences.executionMode(entry) : "");
+    const executionMode = input.executionMode ?? (defaults ? this.preferences.executionMode(defaults) : "");
     if (!isExecutionMode(agent, executionMode)) throw new Error("此 Agent 不支持所选执行模式。");
-    const selectionModel = modelSelection(input.modelSelection ?? (entry ? this.preferences.modelSelection(entry) : undefined));
+    const selectionModel = modelSelection(input.modelSelection ?? (defaults ? this.preferences.modelSelection(defaults) : undefined));
     const runtime = this.preferences.runtime(agent, connection);
     const draftKey = selection?.draftKey || (typeof input.draftKey === "string" && /^draft:[\w:-]{1,153}$/.test(input.draftKey) ? input.draftKey : "");
     if (draftKey && [...this.#jobs.values()].some((job) => job.draftKey === draftKey && running.has(job.state))) {
@@ -372,12 +605,16 @@ export class Workbench {
 
   async #run(job, entry, runtime) {
     const signal = job.controller.signal;
+    const origin = job.fork?.sourceAgent === job.agent ? this.catalog.get(job.fork.sourceKey) : null;
+    let baseline;
     const context = {
       agent: job.agent, cwd: job.cwd, entry, prompt: job.prompt, executionMode: job.executionMode, runtime, signal,
-      modelSelection: job.modelSelection,
-      dispatched: () => { job.dispatched = true; },
+      modelSelection: job.modelSelection, forkOrigin: origin,
+      dispatched: async () => { job.dispatched = true; await this.#persistRun(job); },
       reportModel: (value) => {
-        const next = modelReport({ ...job.modelInfo, ...value });
+        const previous = value?.model && job.modelInfo?.model && value.model !== job.modelInfo.model
+          ? { models: job.modelInfo.models, efforts: job.modelInfo.efforts } : job.modelInfo;
+        const next = modelReport({ ...previous, ...value });
         if (next.model || next.effort || next.models.length || next.efforts.length) {
           job.modelInfo = next;
           this.#send(job);
@@ -385,11 +622,13 @@ export class Workbench {
       },
       bind: async (scope, nativeId, detail = {}) => {
         if (typeof nativeId !== "string" || !nativeId) throw new Error("Agent 返回了无效的会话 ID。");
+        if (origin && nativeId === origin.nativeId) throw new Error("Agent 返回了源会话 ID，未创建独立分支。");
         const record = this.catalog.remember(job.agent, scope, nativeId, job.cwd, {
           title: previewText(job.prompt, 90), ...detail,
         });
         job.key = record.key;
         await this.preferences.bind(record, job.connection, job.executionMode, job.fork || undefined, job.modelSelection);
+        await this.#persistRun(job);
         this.publish("catalog", null);
         this.#send(job, true);
       },
@@ -420,18 +659,35 @@ export class Workbench {
       ask: (details) => this.#ask(job, details, runtime.secrets),
     };
     try {
+      if (job.key || job.draftKey) await this.#persistRun(job);
       context.attachments = await verifyAttachments(job.attachments);
       const message = promptWithAttachments(job.prompt, context.attachments);
       if (message.length > maxPromptLength) throw new Error("消息与附件路径超出发送长度，请缩短消息。");
       context.prompt = message;
-      if (job.fork) {
-        context.prompt = await handoffPrompt((before) => this.history(job.fork.sourceKey, before, { includeHandoff: true, signal }),
-          job.fork, message, signal);
+      if (job.fork?.native) {
+        if (!entry) context.forkSource = origin;
+        if (!entry && !context.forkSource) throw new Error("找不到 Codex 源会话。");
+      } else if (job.fork) {
+        const messages = await this.#readFork(job.fork, signal);
+        context.preparePrompt = async (reported, imageCount) => {
+          const actual = contextLimits(reported);
+          const capacity = !job.fork.window && actual.window
+            ? { ...actual, model: reported.model, source: "目标 CLI 本轮报告" }
+            : await this.#targetContext(job.agent, job.cwd, job.connection, runtime,
+              { model: reported?.model || job.modelSelection.model }, job.fork, signal, origin?.scope);
+          const { text, ...summary } = planHandoff(messages, job.fork, message, capacity, imageCount);
+          job.handoff = summary;
+          this.#send(job, true);
+          return text;
+        };
       }
       if (entry) await this.preferences.bind(entry, job.connection, job.executionMode, undefined, job.modelSelection);
       if (!signal.aborted && job.connection === localConnection) {
         job.providerName = await localProviderName(job.agent, { cwd: job.cwd, scope: entry?.scope, root: this.catalog.home }).catch(() => "");
         if (job.providerName && !signal.aborted) this.#send(job, true);
+      }
+      if (!signal.aborted) {
+        baseline = await captureWorktree(job.cwd);
       }
       if (!signal.aborted) {
         const execute = executors[job.agent] || runAcp;
@@ -444,9 +700,15 @@ export class Workbench {
     } finally {
       for (const entry of job.approvals.values()) entry.resolve(null);
       job.approvals.clear();
+      if (baseline && job.key && job.dispatched) {
+        try {
+          const changes = await collectTurnChanges(baseline);
+          if (changes?.files.length || changes?.skipped) this.turnChanges.save(job, changes);
+        } catch { /* A Git snapshot can fail without affecting the native turn. */ }
+      }
       if (job.key && job.modelInfo) await this.preferences.recordModel(job.key, job.modelInfo).catch((error) => this.publish("error", safeError(error)));
       if (job.fork && job.key && (job.state === "completed" || job.text || job.tools.size)) {
-        await this.preferences.finishFork(job.key).catch((error) => this.publish("error", safeError(error)));
+        await this.preferences.finishFork(job.key, job.handoff).catch((error) => this.publish("error", safeError(error)));
         this.publish("catalog", null);
       }
       if (job.state === "failed") {
@@ -459,12 +721,17 @@ export class Workbench {
         await this.preferences.clearFailure(job.key, job.draftKey).catch((error) => this.publish("error", safeError(error)));
       }
       if (job.state === "failed" || job.state === "completed") this.publish("catalog", null);
+      await this.preferences.clearRun(job.id).catch((error) => this.publish("error", safeError(error)));
       this.#send(job, true);
       if (job.key && job.state === "completed") {
         if (acpAgents.includes(job.agent)) void this.refreshAgent(job.agent, true);
         else void this.refreshDisk();
       }
     }
+  }
+
+  #persistRun(job) {
+    return this.preferences.saveRun({ ...this.#publicJob(job), text: "", tools: [], approvals: [], dispatched: !!job.dispatched });
   }
 
   #ask(job, details, secrets) {

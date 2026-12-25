@@ -1,5 +1,6 @@
-import { app, BrowserWindow, Menu, Tray, dialog, ipcMain, nativeImage, nativeTheme, safeStorage, shell } from "electron";
+import { app, BrowserWindow, Menu, Notification, Tray, dialog, ipcMain, nativeImage, nativeTheme, safeStorage, shell } from "electron";
 import { fileURLToPath } from "node:url";
+import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { Preferences, ccSwitchEntries, importCcSwitch } from "./preferences.mjs";
 import { Workbench } from "./workbench.mjs";
@@ -16,6 +17,7 @@ let workbench;
 let preferences;
 let quitting = false;
 let confirmingQuit = false;
+const notified = new Map();
 
 app.setName("会话工作台");
 if (process.env.AGENT_WORKBENCH_USER_DATA) app.setPath("userData", process.env.AGENT_WORKBENCH_USER_DATA);
@@ -26,6 +28,17 @@ function publish(kind, payload) {
   if (tray && kind === "run") {
     const count = workbench?.runningCount || 0;
     tray.setToolTip(count ? "会话工作台 · " + count + " 条正在运行" : "会话工作台");
+  }
+  if (kind === "run" && preferences?.snapshot().notifications && Notification.isSupported() && payload?.id) {
+    const titles = { waiting: "会话等待审批", failed: "会话发送失败", completed: "会话本轮完成", recorded: "原会话已写回回复" };
+    const previous = notified.get(payload.id);
+    if (titles[payload.state] && previous !== payload.state && !window?.isFocused()) {
+      const notice = new Notification({ title: titles[payload.state], body: "会话工作台 · 点击查看任务", icon: trayIcon });
+      notice.on("click", () => { present(); publish("tasks", null); });
+      notice.show();
+    }
+    notified.set(payload.id, payload.state);
+    if (notified.size > 150) notified.delete(notified.keys().next().value);
   }
 }
 
@@ -118,6 +131,33 @@ function bindActions() {
   register("search-messages", (input) => workbench.searchMessages(input));
   register("cancel-search", (input) => workbench.cancelSearch(input.request));
   register("history-match", (input) => workbench.historyMatch(input));
+  register("preview-fork", (input) => workbench.previewFork(input));
+  register("inspect-session", (input) => workbench.inspectSession(input.key));
+  register("changes", (input) => workbench.changes(input.key));
+  register("change-diff", (input) => workbench.changeDiff(input));
+  register("restore-change", async (input) => {
+    const answer = await dialog.showMessageBox(window, { type: "question", title: "恢复文件", message: "将这个文件恢复到本轮发送前？",
+      detail: String(input.path || ""), buttons: ["取消", "恢复"], defaultId: 0, cancelId: 0 });
+    if (answer.response !== 1) return false;
+    await workbench.restoreChange(input, (file) => shell.trashItem(file));
+    return true;
+  });
+  register("create-worktree", async (input) => {
+    const result = await dialog.showOpenDialog(window, { title: "选择独立工作目录的空文件夹", properties: ["openDirectory", "createDirectory"] });
+    if (result.canceled || !result.filePaths[0]) return null;
+    return workbench.newWorktree(input.cwd, result.filePaths[0]);
+  });
+  register("export-session", async (input) => {
+    const format = input.format === "json" ? "json" : "md";
+    const session = workbench.catalog.get(input.key);
+    if (!session) throw new Error("找不到要导出的会话。");
+    const name = session.title.replace(/[<>:"/\\|?*\u0000-\u001F]/g, "-").slice(0, 80).trim() || "会话";
+    const output = await dialog.showSaveDialog(window, { title: "导出会话", defaultPath: name + "." + format,
+      filters: [{ name: format === "json" ? "JSON" : "Markdown", extensions: [format] }] });
+    if (output.canceled || !output.filePath) return false;
+    await writeFile(output.filePath, await workbench.exportSession(input.key, format), "utf8");
+    return true;
+  });
   register("attach-files", async () => {
     const result = await dialog.showOpenDialog(window, { title: "附加本机文件", properties: ["openFile", "multiSelections"] });
     return result.canceled ? [] : verifyAttachments(result.filePaths);
@@ -136,6 +176,12 @@ function bindActions() {
     shell.showItemInFolder(reference.path);
   });
   register("send", (input) => workbench.send(input));
+  register("queue-original", (input) => workbench.queue(input));
+  register("check-run", (input) => workbench.checkPending(input.id));
+  register("dismiss-run", async (input) => {
+    await preferences.clearRun(input.id);
+    return workbench.snapshot();
+  });
   register("retry", (input) => workbench.retry(input));
   register("stop", (input) => workbench.stop(input.id));
   register("approve", (input) => workbench.approve(input.id, input.approval, input.answer));
