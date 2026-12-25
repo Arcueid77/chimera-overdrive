@@ -150,7 +150,7 @@ h1 {
 /* Product walkthrough */
 .tour {max-width: 1184px; display: grid; grid-template-columns: 1fr auto; align-items: center; column-gap: 26px}
 .tabs, .tabs button {display: flex; justify-content: center; align-items: center}
-.tabs {gap: clamp(12px, 1.5vw, 30px); border-bottom: 1px solid var(--line)}
+.tabs {flex-wrap: wrap; gap: clamp(12px, 1.5vw, 30px); border-bottom: 1px solid var(--line)}
 .tabs button {
   gap: .56em; font-weight: 750; min-height: 52px; padding: .55em .52em; font-size: clamp(.9rem, 1.07vw, 1.1rem);
   position: relative; color: var(--copy); white-space: nowrap;
@@ -322,6 +322,7 @@ dialog::backdrop {background: #071320da}
   .clients {grid-template-columns: repeat(2,auto); gap: 18px 12px; padding-inline: 3%; font-size: clamp(.85rem, 3.6vw, 1rem)}
   .block {padding-block: 50px}
   .tabs {display: grid; grid-template-columns: 1fr 1fr; gap: 5px 12px; padding-bottom: 6px; border: 0}
+  #scenes button:last-child {grid-column: 1 / -1}
   .tabs button {font-size: .94rem; min-height: 46px}
   .tabs button::before {content: ""; position: absolute; inset: auto 0 -1px; height: 1px; background-color: var(--line)}
   .description {margin-bottom: 20px}

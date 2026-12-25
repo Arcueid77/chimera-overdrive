@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Chimera Overdrive — One workspace for eight coding CLIs</title>
-  <meta name="description" content="Find, resume and fork conversations across eight coding CLIs in one Windows desktop app. Explore the workbench with sample projects.">
+  <meta name="description" content="Resume conversations across eight coding CLIs. Pin requirements before a fork, compare separate Git worktrees and review changes from one desktop app.">
   <meta name="theme-color" content="#fff8eb">
   <link rel="canonical" href="https://arcueid77.github.io/chimera-overdrive/">
   <meta property="og:type" content="website">
@@ -18,14 +18,14 @@
   <meta property="og:image:alt" content="Chimera Overdrive and a mechanical dragon over the city">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Chimera Overdrive — One workspace for eight coding CLIs">
-  <meta name="twitter:description" content="Resume and fork coding conversations on Windows.">
+  <meta name="twitter:description" content="Resume coding sessions on Windows, macOS and Linux.">
   <meta name="twitter:image" content="https://arcueid77.github.io/chimera-overdrive/images/share.jpg">
   <link rel="icon" type="image/svg+xml" href="./mark.svg">
   <link rel="preload" as="font" href="./fonts/saira.woff2" type="font/woff2" crossorigin>
   <link rel="preload" as="font" href="./fonts/manrope.woff2" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./site.css">
   <script type="application/ld+json">
-    {"@context":"https://schema.org","@type":"SoftwareApplication","name":"Chimera Overdrive","alternateName":"会话工作台","applicationCategory":"DeveloperApplication","operatingSystem":"Windows x64","url":"https://arcueid77.github.io/chimera-overdrive/","image":"https://arcueid77.github.io/chimera-overdrive/images/share.jpg","inLanguage":"zh-CN"}
+    {"@context":"https://schema.org","@type":"SoftwareApplication","name":"Chimera Overdrive","alternateName":"会话工作台","applicationCategory":"DeveloperApplication","operatingSystem":"Windows, macOS, Linux","softwareVersion":"0.9.0","license":"https://github.com/Arcueid77/chimera-overdrive/blob/master/LICENSE","downloadUrl":"https://github.com/Arcueid77/chimera-overdrive/releases/tag/v0.9.0","url":"https://arcueid77.github.io/chimera-overdrive/","image":"https://arcueid77.github.io/chimera-overdrive/images/share.jpg","inLanguage":"zh-CN"}
   </script>
   <script src="./site.js" defer></script>
 </head>
@@ -103,14 +103,14 @@
           alt="A mechanical dragon with streams of orange cables sweeping over a city" data-alt="机械龙俯瞰云海中的城市，橙色线缆在空中交汇">
       </picture>
       <div class="shell lead">
-        <div class="platform"><svg aria-hidden="true"><use href="#icon-windows"/></svg>Windows x64
-          <span data-zh="多 CLI 会话工作台">Multi-CLI workbench</span>
+        <div class="platform">v0.9.0 · MIT
+          <span>Windows / macOS / Linux</span>
         </div>
         <h1 id="title" translate="no">Chimera<br>Overdrive</h1>
-        <p data-zh="在一个窗口管理 8 种编程 CLI 的对话。按项目找回会话，带着上下文切换 CLI。">Manage eight coding CLIs in one window. Resume a conversation or fork it to another CLI.</p>
+        <p data-zh="在 8 种编程 CLI 之间接力。固定关键要求，从任意消息分出多种实现，再对照代码选出更好的方案。">Pick up a thread across eight coding CLIs. Pin the requirements, fork at any message and compare the code side by side.</p>
         <div class="actions">
-          <a tabindex="0" class="cta primary" href="#tour"><svg aria-hidden="true"><use href="#icon-play"/></svg><span data-zh="查看演示">Take a tour</span></a>
-          <a tabindex="0" class="cta secondary" href="#start"><svg aria-hidden="true"><use href="#icon-terminal"/></svg><span data-zh="快速开始">Quick start</span></a>
+          <a tabindex="0" class="cta primary" href="#start"><svg aria-hidden="true"><use href="#icon-folder"/></svg><span data-zh="下载 0.9.0">Get 0.9.0</span></a>
+          <a tabindex="0" class="cta secondary" href="#tour"><svg aria-hidden="true"><use href="#icon-play"/></svg><span data-zh="查看演示">Take a tour</span></a>
         </div>
       </div>
     </section>
@@ -138,6 +138,7 @@
       <h2 id="tour-title" class="section-title" data-zh="工作台实览">Inside the workbench</h2>
       <div class="tabs js" id="scenes" aria-label="Product tour" data-label="功能预览">
         <button id="show-sessions" aria-controls="sessions"><svg aria-hidden="true"><use href="#icon-sessions"/></svg><span data-zh="会话管理">Sessions</span></button>
+        <button id="show-workspace" aria-controls="workspace"><svg aria-hidden="true"><use href="#icon-terminal"/></svg><span data-zh="代码评审">Code review</span></button>
         <button id="show-fork" aria-controls="fork"><svg aria-hidden="true"><use href="#icon-fork"/></svg><span data-zh="跨 CLI Fork">Fork to CLI</span></button>
         <button id="show-search" aria-controls="search"><svg aria-hidden="true"><use href="#icon-search"/></svg><span data-zh="全文搜索">Search</span></button>
         <button id="show-tasks" aria-controls="tasks"><svg aria-hidden="true"><use href="#icon-tasks"/></svg><span data-zh="任务审批">Approvals</span></button>
@@ -160,14 +161,25 @@
             </span>
           </a>
         </div>
+        <div class="scene" id="workspace">
+          <div class="description">
+            <h3 data-zh="把选中的差异发回对话">Review the exact change</h3>
+            <p data-zh="按 Ctrl+J 打开开发工作区。在 Git 面板选中改动行，写下评审意见，检查草稿后再发送。也可用内置终端运行测试，或把网页预览截图带入会话。">Press Ctrl+J and select lines in the Git panel. Add a review note, then check the draft before sending it. Run a test in the terminal or attach a screenshot from the web preview.</p>
+          </div>
+          <a tabindex="0" class="shot" href="./images/workspace-090.png">
+            <img src="./images/workspace-090.png" loading="lazy" decoding="async" width="1633" height="1030"
+              alt="Git review alongside a sample conversation in Chimera Overdrive" data-alt="Git 评审与示例会话并排显示">
+            <span class="enlarge"><svg aria-hidden="true"><use href="#icon-expand"/></svg><span data-zh="放大截图">Enlarge</span></span>
+          </a>
+        </div>
         <div class="scene" id="fork">
           <div class="description">
             <h3 data-zh="带着上下文换个 CLI">Take the context with you</h3>
-            <p data-zh="在 Codex 会话里选「Fork 到…」，让 Claude Code 接手。选最近 6 轮或全部可读对话，发送第一条消息时带入所选文字。">Select “Fork 到…” in a Codex thread to start a draft in Claude Code. Send the last six turns or all readable conversation text with your first message.</p>
+            <p data-zh="从指定消息 Fork 到原 CLI 或其他 CLI。固定关键要求，检查目标上下文窗口和摘录结果，再选择沿用当前目录或从指定提交开独立工作树。">Fork at a message to the same CLI or a different one. Pin your requirements and review the text that fits the target window. Share the folder or start from a Git commit in a separate worktree.</p>
           </div>
-          <a tabindex="0" class="shot" href="./images/fork-en.webp">
-            <img src="./images/fork-en.webp" data-source="./images/fork-zh.webp" loading="lazy" decoding="async"
-              width="2368" height="1508" alt="Fork dialog with Claude Code, Plan mode and the last six turns selected" data-alt="Fork 窗口中选择 Claude Code、计划模式和最近 6 轮对话">
+          <a tabindex="0" class="shot" href="./images/handoff-090.png">
+            <img src="./images/handoff-090.png" loading="lazy" decoding="async"
+              width="1633" height="1030" alt="Fork preview with one pinned message and a context estimate" data-alt="Fork 窗口显示一条固定消息和预计用量">
             <span class="enlarge">
               <svg aria-hidden="true"><use href="#icon-expand"/></svg>
               <span data-zh="放大截图">Enlarge</span>
@@ -210,19 +222,21 @@
       <div class="shell intro-grid">
         <div class="intro">
           <h2 id="start-title" class="section-title" data-zh="快速开始">Quick start</h2>
-          <p data-zh="下载最新源码，在 Windows 上运行工作台。ZIP 包含主分支的代码，首次启动需要安装依赖。已有便携版可直接解压运行。">Run Chimera Overdrive on Windows from the latest source. The ZIP contains the default branch. If you already have a portable build, you can skip the dependency setup.</p>
+          <p data-zh="选择你的系统，安装并登录至少一种 CLI。Windows 可直接解压运行。发行包未使用开发者证书签名，下载后请比对发行页的 SHA-256。">Install and sign in to one CLI. On Windows, you can run the extracted app directly. Builds have no developer signature. Check the SHA-256 hashes on the release page.</p>
           <div class="setup-links">
-            <a tabindex="0" class="cta primary" href="https://github.com/Arcueid77/chimera-overdrive/archive/refs/heads/master.zip">
+            <a tabindex="0" class="cta primary" href="https://github.com/Arcueid77/chimera-overdrive/releases/download/v0.9.0/Chimera-Overdrive-0.9.0-win32-x64.zip">
               <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
-              <span data-zh="下载源码 ZIP">Download source ZIP</span>
+              <span data-zh="Windows 便携版">Windows ZIP</span>
             </a>
-            <a tabindex="0" class="jump" href="#guide"><span data-zh="查看使用指南">Read the guide</span><svg aria-hidden="true"><use href="#icon-next"/></svg></a>
+            <a class="jump" href="https://github.com/Arcueid77/chimera-overdrive/releases/tag/v0.9.0"><span data-zh="安装版、macOS 与 Linux">Installer, macOS &amp; Linux</span><svg aria-hidden="true"><use href="#icon-next"/></svg></a>
+            <a class="jump" href="https://github.com/Arcueid77/chimera-overdrive/archive/refs/tags/v0.9.0.zip" data-zh="下载源码">Source ZIP</a>
+            <a class="jump" href="https://github.com/Arcueid77/chimera-overdrive/blob/master/ROADMAP.md" data-zh="路线与验收">Roadmap</a>
           </div>
         </div>
         <div class="setup">
           <div class="tabs js" id="builds" aria-label="Ways to run" data-label="选择运行方式">
             <button id="show-source" aria-controls="source"><svg aria-hidden="true"><use href="#icon-terminal"/></svg><span data-zh="从源码启动">From source</span></button>
-            <button id="show-portable" aria-controls="portable"><svg aria-hidden="true"><use href="#icon-folder"/></svg><span data-zh="已有便携包">Portable build</span></button>
+            <button id="show-portable" aria-controls="portable"><svg aria-hidden="true"><use href="#icon-folder"/></svg><span data-zh="便携版">Portable build</span></button>
           </div>
           <div id="source">
             <h3 class="fallback" data-zh="从源码启动">Run from source</h3>
@@ -247,7 +261,7 @@ npm start</code></pre>
               <li><h3 data-zh="配置本机 CLI">Set up a local CLI</h3>
                 <p data-zh="在 Windows x64 上安装要使用的 CLI，并在终端确认可以正常使用。便携版无需另装 Node.js。">Install your preferred CLI on Windows x64 and check that it works in a terminal. The portable build includes the runtime.</p></li>
               <li><h3 data-zh="解压整个目录">Extract the entire folder</h3>
-                <p data-zh="保留所有配套文件，在解压目录内运行 AgentWorkbench.exe，窗口标题为「会话工作台」。">Keep all files together. Run AgentWorkbench.exe from the extracted folder and look for the “会话工作台” window.</p></li>
+                <p data-zh="保留所有配套文件，在解压目录内运行 AgentWorkbench.exe，窗口标题为 Chimera Overdrive。">Keep all files together. Run AgentWorkbench.exe from the extracted folder and look for the Chimera Overdrive window.</p></li>
               <li><h3 data-zh="选择工作目录">Choose a folder</h3>
                 <p data-zh="打开工作台发现的目录，或点「项目与目录」旁的加号添加目录。选择已有会话或新建一条。">Pick an existing project or use the plus next to “项目与目录” to add one. Open a conversation or start a new one.</p></li>
             </ol>
@@ -275,7 +289,15 @@ npm start</code></pre>
           <p data-zh="将文件拖到输入区，或直接粘贴截图。附件会带上本机路径。支持图片的 Agent 还会收到内联图片。分享前请移除敏感内容。">Drop files into the composer or paste a screenshot. Attachments include local paths. Agents with image support also receive inline images. Check for sensitive data before sending.</p>
         </details>
         <details>
-          <summary data-zh="运行结束后返回工作台">Return to a background task</summary>
+          <summary data-zh="安排多款 CLI 并行工作">Run agents in parallel</summary>
+          <p data-zh="在开发工作区打开「协作」，为最多四名成员分配职责，按需选择复核者。并行成员各自从当前 Git 提交开始。合并前请检查重叠文件和测试结果。">Open the team panel and assign up to four roles plus an optional reviewer. Parallel runs use separate worktrees at the current commit. Review overlapping files and tests before merging.</p>
+        </details>
+        <details>
+          <summary data-zh="用手机跟进项目">Check progress from your phone</summary>
+          <p data-zh="在可信网络中打开「连接」，选择内网地址并生成一次性二维码。核对临时证书指纹后配对。默认为只读，开启操作权限后可续聊和审批。关闭连接可立即撤销授权。">On a trusted network, choose a private address in the connection panel and scan the single-use code. Verify the certificate fingerprint. Access is read-only unless you enable replies and approvals. Close the connection to revoke access.</p>
+        </details>
+        <details>
+          <summary data-zh="Windows 运行结束后返回工作台">Return to a background task</summary>
           <p data-zh="默认关闭窗口后工作台仍在系统托盘运行。单击托盘图标恢复窗口，从「任务与审批」检查进度或重试失败草稿。要停止所有任务并关闭程序，请从托盘选择「退出」。">Closing the window normally leaves the app in the system tray. Click its icon to reopen it. Check progress or retry a failed draft under “任务与审批”. Choose “退出” from the tray to stop running tasks and quit.</p>
         </details>
       </div>
@@ -290,11 +312,11 @@ npm start</code></pre>
         </details>
         <details>
           <summary data-zh="对话和密钥会去哪里？">Where do messages and keys go?</summary>
-          <p data-zh="工作台从本机读取历史，设置和密钥保存在应用数据目录，密钥受 Windows 账户保护。发送消息时，所选 CLI 可能把内容交给远程模型服务。请留意供应商的数据政策和费用。">The app reads local history and keeps settings and keys in its application data folder. Windows account protection covers saved keys. Your CLI may send prompts to a remote model provider. Its data policy and fees apply.</p>
+          <p data-zh="工作台从本机读取历史，设置和密钥保存在应用数据目录，密钥由系统凭据存储保护。发送消息时，所选 CLI 可能把内容交给远程模型服务。请留意供应商的数据政策和费用。">The app reads local history and keeps settings and keys in its application data folder. The system credential store protects saved keys. Your CLI may send prompts to a remote model provider. Its data policy and fees apply.</p>
         </details>
         <details>
           <summary data-zh="续聊和 Fork 有什么区别？">How does a fork differ from a resume?</summary>
-          <p data-zh="续聊沿用原 CLI 的会话 ID。Fork 在另一个 CLI 中创建新会话，把所选对话文字随首条消息发给目标。它不会复制工具运行状态。若全部历史过长，可改选最近 6 轮。">Resuming keeps the original CLI session ID. A fork starts a new thread in another CLI with the selected text in the first prompt. Tool state stays behind. If the whole thread is too long, choose the last six turns.</p>
+          <p data-zh="续聊沿用原 CLI 会话 ID。跨 CLI 分支把选中的文字交给新会话，不会复制运行中的工具。窗口不足时会先显示摘录和省略项，固定内容放不下时会要求重新选择。">Resume keeps the original thread ID. A cross-CLI fork starts a new thread with selected text. Live tool state stays behind. Review omissions before sending. If pinned messages exceed the budget, revise your selection.</p>
         </details>
         <details>
           <summary data-zh="为什么有些历史能看却不能续聊？">Why can I read a thread but not resume it?</summary>

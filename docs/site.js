@@ -31,8 +31,8 @@
     root.lang = zh ? 'zh-CN' : 'en';
     document.title = zh ? 'Chimera Overdrive — 8 种编程 CLI，一个会话工作台' :
       'Chimera Overdrive — One workspace for eight coding CLIs';
-    const description = zh ? '在 Windows 上按项目浏览和搜索 8 种编程 CLI 的会话，继续原对话或带着上下文换个 CLI。' :
-      'Find, resume and fork conversations across eight coding CLIs in one Windows desktop app. Explore the workbench with sample projects.';
+    const description = zh ? '找回 8 种编程 CLI 的对话，固定关键要求交给下一个 CLI，在独立 Git 工作树里比较多种实现。' :
+      'Resume conversations across eight coding CLIs. Pin requirements before a fork, compare separate Git worktrees and review changes from one desktop app.';
     all('[name=description], [property="og:description"], [name="twitter:description"]').forEach(meta => meta.content = description);
     all('[property="og:title"], [name="twitter:title"]').forEach(meta => meta.content = document.title);
     $('[property="og:image:alt"]').content = zh ? 'Chimera Overdrive 与城市上空的机械龙' : 'Chimera Overdrive and a mechanical dragon over the city';
@@ -142,7 +142,7 @@
     return select;
   }
   const selectScene = makeTabs($('#scenes'));
-  makeTabs($('#builds'));
+  makeTabs($('#builds'))(1);
 
   const shots = all('.shot');
   const dialog = $('#viewer'), canvas = $('#canvas'), large = $('#large');
