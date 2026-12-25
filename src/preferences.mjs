@@ -285,7 +285,7 @@ export class Preferences {
     if (!conn) return { env: {}, secrets: [], args: [] };
     let key;
     try { key = this.encryption.decryptString(Buffer.from(conn.cipher, "base64")); }
-    catch { throw new Error("此连接的密钥无法在当前 Windows 账户解密。请重新保存连接。"); }
+    catch { throw new Error("此连接的密钥无法在当前系统账户解密。请重新保存连接。"); }
     const env = { ...conn.env };
     const remove = [];
     const args = [];
@@ -327,7 +327,7 @@ export class Preferences {
     let cipher = previous?.cipher;
     const secret = string(input.key, 20000);
     if (secret) {
-      if (!this.encryption.isEncryptionAvailable()) throw new Error("当前用户的系统密钥保护不可用。");
+      if (!this.encryption.isEncryptionAvailable() || (process.platform==="linux" && this.encryption.getSelectedStorageBackend?.()==="basic_text")) throw new Error("当前用户的系统密钥保护不可用。");
       cipher = this.encryption.encryptString(secret).toString("base64");
     }
     if (!cipher) throw new Error("请输入该连接的密钥。");

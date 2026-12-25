@@ -15,7 +15,7 @@ export async function connectCodex({ cwd = home, runtime = {}, scope, cli = exec
   const stop = () => rpc.dispose();
   signal?.addEventListener("abort", stop, { once: true });
   try {
-    await rpc.call("initialize", { clientInfo: { name: "agent_workbench", title: "会话工作台", version: "0.1.0" },
+    await rpc.call("initialize", { clientInfo: { name: "agent_workbench", title: "Chimera Overdrive", version: "0.9.0" },
       capabilities: { experimentalApi: true },
     }, timeout);
     rpc.notify("initialized");

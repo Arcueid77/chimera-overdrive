@@ -78,6 +78,7 @@ export async function runClaude(context) {
     settingSources: ["user", "project", "local"],
     abortController, canUseTool: (name, input) => requestTool(context, name, input),
     persistSession: true,
+    ...(context.tools?.mcpServers.length ? {mcpServers:context.tools.sdk} : {}),
     ...(cli.args.length ? {} : { pathToClaudeCodeExecutable: cli.command }),
     ...(entry ? { resume: entry.nativeId } : {}),
     ...(model ? { model } : {}),

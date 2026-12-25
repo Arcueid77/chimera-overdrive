@@ -1,3 +1,4 @@
+import { registerCustom, agentTools } from "./extensions.mjs";
 import { Dispatch } from "./dispatch.mjs";
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
@@ -66,6 +67,7 @@ export class Workbench {
     this.publish = publish;
     this.dispatch = new Dispatch(path.join(path.dirname(preferences.location), "studio.sqlite"), (data) => this.send(data),
       () => this.publish("queue", this.dispatch.list()));
+    for(const c of this.dispatch.get("acp")) registerCustom(c);
     this.version = version;
     const discoveryHome = process.env.AGENT_WORKBENCH_DISCOVERY_HOME;
     this.catalog = new SessionCatalog(discoveryHome ? { userHome: discoveryHome, inheritShell: false } : undefined);
@@ -345,7 +347,7 @@ export class Workbench {
     if (!messages) throw new Error("这条会话的原生历史当前不可读取。");
     const title = this.preferences.snapshot().sessionViews[entry.key]?.title || entry.title;
     const rows = messages.map(({ row: { fingerprint, ...row } }) => row);
-    if (format === "json") return JSON.stringify({ title, agent: agents[entry.agent].name, messages: rows }, null, 2) + "\n";
+    if (format === "json") return JSON.stringify({ title, agent: agents[entry.agent]?.name || entry.agent, messages: rows }, null, 2) + "\n";
     return "# " + title.replace(/\s+/g, " ") + "\n\n" + rows.map((row) => {
       const heading = row.role === "user" ? "用户" : agents[entry.agent].name;
       const tools = (row.tools || []).map((tool) => "- " + tool.title + (tool.text ? "\n\n" + tool.text : "")).join("\n\n");
@@ -397,7 +399,7 @@ export class Workbench {
       .then((result) => previewText(result.stdout || result.stderr, 180), () => "") : "";
     const stored = this.preferences.failures[entry.key];
     const readiness = this.snapshot().projects.flatMap((project) => project.sessions).find((session) => session.key === key)?.readiness;
-    return { agent: agents[entry.agent].name, version, cwd, installed: !!cli, historyMode: entry.historyMode || "",
+    return { agent: agents[entry.agent]?.name || entry.agent, version, cwd, installed: !!cli, historyMode: entry.historyMode || "",
       found: !!entry.nativeId, readiness, error: stored?.error || "",
       queued: entry.agent === "codex" && cwd ? !!await queueExecutable(entry.cwd) : false };
   }
@@ -623,7 +625,10 @@ export class Workbench {
     const signal = job.controller.signal;
     const origin = job.fork?.sourceAgent === job.agent ? this.catalog.get(job.fork.sourceKey) : null;
     let baseline;
+    const tools = agentTools(this.dispatch, job.cwd, job.agent);
+    if (job.agent==="codex" && tools.args.length) runtime={...runtime,args:[...(runtime.args||[]),...tools.args]};
     const context = {
+      tools,
       agent: job.agent, cwd: job.cwd, entry, prompt: job.prompt, executionMode: job.executionMode, runtime, signal,
       modelSelection: job.modelSelection, forkOrigin: origin,
       dispatched: async () => { job.dispatched = true; await this.#persistRun(job); },

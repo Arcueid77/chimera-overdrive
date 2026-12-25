@@ -13,12 +13,12 @@ async function attach(agent, { agyDataDir, launchArgs = [], ...options } = {}) {
   const cli = executable(agent);
   if (!cli) throw new Error("未发现 " + agents[agent].name + " 的可执行文件。");
   const dataArgs = agent === "agy" && agyDataDir === agyDesktopDataDir ? ["--app-data-dir", agyDesktopDataDir] : [];
-  const rpc = new RpcProcess(cli, [...args[agent], ...dataArgs, ...launchArgs], { cwd: home, ...options });
+  const rpc = new RpcProcess(cli, [...(args[agent] || []), ...dataArgs, ...launchArgs], { cwd: home, ...options });
   try {
     const init = await rpc.call("initialize", {
       protocolVersion: 1,
       clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
-      clientInfo: { name: "agent-workbench", title: "会话工作台", version: "0.1.0" },
+      clientInfo: { name: "agent-workbench", title: "Chimera Overdrive", version: "0.9.0" },
     }, 15000);
     return { rpc, capabilities: init?.agentCapabilities || {} };
   } catch (error) {
@@ -62,8 +62,8 @@ function asTool(update) {
   };
 }
 
-async function loadResponse(rpc, capabilities, entry, replay) {
-  const params = { cwd: entry.cwd, sessionId: entry.nativeId, mcpServers: [] };
+async function loadResponse(rpc, capabilities, entry, replay, mcpServers=[]) {
+  const params = { cwd: entry.cwd, sessionId: entry.nativeId, mcpServers };
   if (!replay && capabilities.sessionCapabilities?.resume) {
     try { return await rpc.call("session/resume", params, 60000); }
     catch (error) { if (error.code !== -32601) throw error; }
@@ -249,12 +249,12 @@ export async function runAcp(context) {
     if (signal.aborted) return;
     let state;
     if (entry) {
-      state = await loadResponse(rpc, capabilities, entry, false);
+      state = await loadResponse(rpc, capabilities, entry, false, context.tools?.mcpServers);
       if (state?.sessionId && state.sessionId !== nativeId) {
         throw new Error(agents[agent].name + " 返回了不同的会话 ID，发送已停止。");
       }
     } else {
-      state = await rpc.call("session/new", { cwd, mcpServers: [] }, 60000);
+      state = await rpc.call("session/new", { cwd, mcpServers: context.tools?.mcpServers || [] }, 60000);
       nativeId = state?.sessionId;
       if (!nativeId) throw new Error("Agent 没有返回新会话 ID。");
       await context.bind("native", nativeId);

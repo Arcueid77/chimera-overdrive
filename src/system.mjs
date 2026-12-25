@@ -160,7 +160,9 @@ export async function desktopCodexExecutable() {
   } catch { return null; }
 }
 
+export const customCommands = new Map();
 export function executable(agent) {
+  if(customCommands.has(agent)) return customCommands.get(agent);
   if (!Object.hasOwn(names, agent)) return null;
   const name = names[agent];
   const cli = name + suffix;

@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { git, projectOperation } from "./repository.mjs";
+import { manage } from "./extensions.mjs";
 import { Panels } from "./panels.mjs";
 import { Preferences, ccSwitchEntries, importCcSwitch } from "./preferences.mjs";
 import { Workbench } from "./workbench.mjs";
@@ -196,7 +197,12 @@ function bindActions() {
       return folder;
     }
     if (data.action.startsWith("web")) return panels.browse(data);
+    if (data.action==="binary") {
+      const files=await dialog.showOpenDialog(window,{title:"选择可执行文件",properties:["openFile"]});
+      return files.filePaths[0]||"";
+    }
     const cwd = workbench.knownProject(data.cwd);
+    if (["skills","extensions","extensionAdd","extensionRemove","extensionTest","extensionToggle","diagnose","pricing"].includes(data.action))return manage(workbench,cwd,data,confirm);
     if (data.action.startsWith("term")) return panels.terminal(data,cwd);
     if (data.action==="stats") return workbench.dispatch.stats(data.all?"":cwd,data.since||0);
     return projectOperation(cwd,data,confirm);
