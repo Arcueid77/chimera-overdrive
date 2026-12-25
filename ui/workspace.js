@@ -606,6 +606,7 @@ function choose(key, focus = false) {
   if (view.active) view.positions[view.active] = reader.scrollTop;
   view.active = key;
   const entry = current();
+  studio.change();
   view.expanded.add(entry.project);
   if (view.agent !== "all" && view.agent !== entry.agent) view.agent = "all";
   const project = byProject.get(entry.project);
@@ -1173,7 +1174,7 @@ function sources() {
 
 function settings() {
   const theme = preferences.appearance || "system";
-  showDialog("设置", '<button class="secondary" data-queue-dialog>消息队列</button>' + (version ? '<p class="dialog-sub">会话工作台 ' + escape(version) + '</p>' : '') + '<label class="field">外观<select id="theme">' +
+  showDialog("设置", '<button class="secondary" data-queue-dialog>消息队列</button>' + (version ? '<p class="dialog-sub">Chimera Overdrive ' + escape(version) + '</p>' : '') + '<label class="field">外观<select id="theme">' +
     [["system", "跟随系统"], ["light", "浅色"], ["dark", "深色"]].map(([id, label]) =>
       '<option value="' + id + '"' + (id === theme ? " selected" : "") + ">" + label + "</option>").join("") +
     '</select></label><label class="check"><input type="checkbox" id="close-tray"' + (preferences.closeToTray ? " checked" : "") +

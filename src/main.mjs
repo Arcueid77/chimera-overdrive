@@ -2,7 +2,8 @@ import { app, BrowserWindow, Menu, Notification, Tray, dialog, ipcMain, nativeIm
 import { fileURLToPath } from "node:url";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
-import { listFiles, skills } from "./files.mjs";
+import { git, projectOperation } from "./repository.mjs";
+import { Panels } from "./panels.mjs";
 import { Preferences, ccSwitchEntries, importCcSwitch } from "./preferences.mjs";
 import { Workbench } from "./workbench.mjs";
 import { previewReference, resolveReference, saveClipboardImage, verifyAttachments } from "./content.mjs";
@@ -12,6 +13,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.dirname(here);
 const binaryIcon = path.join(root, "assets", "workbench.ico");
 const trayIcon = path.join(root, "assets", "tray.png");
+const panels = new Panels(()=>window,publish);
 let window;
 let tray;
 let workbench;
@@ -92,11 +94,11 @@ function createWindow() {
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#222320" : "#fbfaf6",
     webPreferences: {
       preload: path.join(here, "preload.cjs"),
-      contextIsolation: true, sandbox: true, nodeIntegration: false,
+      contextIsolation: true, sandbox: true, nodeIntegration: false, backgroundThrottling: process.env.CHIMERA_TEST_OFFLINE !== "1",
     },
   });
   window.setMenuBarVisibility(false);
-  window.once("ready-to-show", () => { if (window && !window.isDestroyed()) window.show(); });
+  window.once("ready-to-show", () => { if (window && !window.isDestroyed() && process.env.CHIMERA_TEST_OFFLINE !== "1") window.show(); });
   window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   window.webContents.on("will-navigate", (event) => event.preventDefault());
   window.webContents.on("will-attach-webview", (event) => event.preventDefault());
@@ -109,7 +111,7 @@ function createWindow() {
       void requestQuit();
     }
   });
-  window.on("closed", () => { window = null; });
+  window.on("closed", () => { panels.close(); window = null; });
   void window.loadFile(path.join(root, "ui", "index.html")).catch((error) => {
     dialog.showErrorBox("无法打开会话工作台", safeError(error));
   });
@@ -177,10 +179,27 @@ function bindActions() {
     shell.showItemInFolder(reference.path);
   });
   register("studio", async (data) => {
+    const confirm = async(message, detail) => {
+      const reply=await dialog.showMessageBox(window,{type:"question",message,detail,buttons:["取消","确认"],defaultId:0,cancelId:0});
+      if(reply.response!==1)throw Error("已取消。");
+    };
+    if (data.action==="clone"){
+      const url=new URL(data.url);
+      if(url.protocol!=="https:"||url.username||url.password||url.search||url.hash)throw Error("请输入不含密钥的 HTTPS 仓库地址。");
+      const result=await dialog.showOpenDialog(window,{title:"选择空文件夹",properties:["openDirectory","createDirectory"]});
+      if(result.canceled)return;
+      const folder=result.filePaths[0];
+      await confirm("克隆远程项目？",url.href+"\n"+folder);
+      await git(folder,"clone","--",url.href,".");
+      await preferences.addFolder(folder);
+      publish("catalog",null);
+      return folder;
+    }
+    if (data.action.startsWith("web")) return panels.browse(data);
     const cwd = workbench.knownProject(data.cwd);
-    if (data.action === "find") return listFiles(cwd, data.q, 75);
-    if (data.action === "skills") return skills(cwd);
-    throw Error("不支持该操作。");
+    if (data.action.startsWith("term")) return panels.terminal(data,cwd);
+    if (data.action==="stats") return workbench.dispatch.stats(data.all?"":cwd,data.since||0);
+    return projectOperation(cwd,data,confirm);
   });
   register("followup", (input) => workbench.followup(input));
   register("send", (input) => workbench.send(input));

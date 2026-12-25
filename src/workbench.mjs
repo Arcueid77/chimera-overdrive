@@ -111,7 +111,7 @@ export class Workbench {
   }
 
   refreshAgent(agent, forced = false) {
-    if (!executable(agent) || this.#remoteScans.has(agent)) return;
+    if (process.env.CHIMERA_TEST_OFFLINE==="1" || !executable(agent) || this.#remoteScans.has(agent)) return;
     const earlier = this.#agentStatus[agent];
     if (!forced && earlier?.state === "error" && Date.now() - earlier.checked < 180000) return;
     this.#agentStatus[agent] = { state: "loading" };
@@ -804,7 +804,7 @@ export class Workbench {
   stopAll() { for (const [id] of this.#jobs) this.stop(id); }
 
   async openTerminal(input) {
-    if (process.platform !== "win32") throw new Error("终端入口当前面向 Windows。");
+
     const entry = input.key ? this.catalog.get(input.key) : null;
     if (input.key && !entry) throw new Error("原会话已不可用。");
     if (entry?.agyDataDir === agyDesktopDataDir) throw new Error("请在工作台或 Antigravity 桌面端继续这条会话。");
@@ -813,6 +813,19 @@ export class Workbench {
     if (!cli) throw new Error("未发现该 Agent 的 CLI。");
     const cwd = this.knownProject(entry?.cwd || input.cwd);
     if (!isDirectory(cwd)) throw new Error("原目录当前不可用。");
+    if (!resumeArgs[agent]) throw Error("此 Agent 未提供 CLI 恢复命令。");
+    if (process.platform !== "win32") {
+      const args = [...cli.args, ...(entry ? [...resumeArgs[agent],entry.nativeId] : [])];
+      if (process.platform === "darwin") {
+        const quote = v => "'"+v.replaceAll("'","'\\''")+"'";
+        const line="cd "+quote(cwd)+" && "+[cli.command,...args].map(quote).join(" ");
+        await runCli({command:"osascript",args:[]},["-e","on run argv","-e",'tell application "Terminal" to do script (item 1 of argv)',"-e","end run",line],{cwd});
+      } else {
+        const child=spawn("x-terminal-emulator",["-e",cli.command,...args],{cwd,detached:true,stdio:"ignore",shell:false});
+        child.on("error", error=>this.publish("error",safeError(error)));child.unref();
+      }
+      return;
+    }
     const settings = agent === "claude" ? ["--settings", JSON.stringify({ cleanupPeriodDays: claudeRetentionDays })] : [];
     const argv = [...cli.args, ...settings, ...(entry ? [...resumeArgs[agent], entry.nativeId] : [])];
     const quote = (item) => "'" + String(item).replace(/'/g, "''") + "'";

@@ -3,22 +3,28 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'">
-  <title>会话工作台</title>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'">
+  <title>Chimera Overdrive</title>
   <link rel="stylesheet" href="workspace.css">
   <script defer src="../node_modules/markdown-it/dist/browser/markdown-it.umd.min.js"></script>
   <link rel="stylesheet" href="compose.css">
   <script defer src="workspace.js"></script>
   <script defer src="compose.js"></script>
+  <link rel="stylesheet" href="../node_modules/@xterm/xterm/css/xterm.css">
+  <link rel="stylesheet" href="studio.css">
+  <script defer src="../node_modules/@xterm/xterm/lib/xterm.js"></script>
+  <script defer src="../node_modules/@xterm/addon-fit/lib/addon-fit.js"></script>
+  <script defer src="studio.js"></script>
 </head>
 <body>
   <div class="workspace">
     <aside class="sidebar" aria-label="项目与会话">
       <header class="brand">
         <img src="../assets/tray.png" alt="">
-        <div class="brand-name">会话工作台</div>
+        <div class="brand-name">Chimera <em>Overdrive</em></div>
         <button class="icon sidebar-close" data-action="sidebar" type="button" aria-label="收起项目栏" title="收起项目栏"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></svg></button>
       </header>
+      <button class="dock-toggle" type="button" data-do="visit" data-value="home"><span>◫　开发工作区</span><kbd>Ctrl J</kbd></button>
       <button class="search-button" type="button" data-action="search">
         <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><span>搜索项目和会话</span><kbd>Ctrl K</kbd>
       </button>
@@ -40,6 +46,7 @@
       <header class="topbar">
         <button type="button" class="icon sidebar-open" data-action="sidebar" aria-label="打开项目栏" title="打开项目栏"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></svg></button>
         <span id="crumb-project">本机工作区</span><span class="divider" aria-hidden="true">/</span><span id="crumb-thread">会话</span>
+        <button class="quiet open-dock" type="button" data-do="visit" data-value="home" title="打开工作区 Ctrl J">◫</button>
         <div id="current-actions" class="toolbar">
           <button type="button" data-action="project-prefs" class="quiet">项目偏好</button>
           <button type="button" id="open-organize" data-action="organize-session" class="quiet" hidden>会话操作</button>
@@ -89,6 +96,11 @@
         </div>
       </div>
     </main>
+    <aside id="studio" hidden aria-label="开发工作区">
+      <header><strong id="desk-title"></strong><button type="button" class="quiet" data-do="wide" aria-label="调整面板宽度">↔</button><button type="button" class="quiet" data-do="close" aria-label="关闭工作区">×</button></header>
+      <nav id="desk-nav"></nav>
+      <div id="desk"></div>
+    </aside>
   </div>
   <dialog id="dialog" aria-labelledby="dialog-title" tabindex="-1">
     <div class="dialog-head">
