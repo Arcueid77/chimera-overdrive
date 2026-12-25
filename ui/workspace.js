@@ -1599,6 +1599,7 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
+window.addEventListener("DOMContentLoaded",()=>{
 if (api) {
   api.onEvent(({ kind, payload }) => {
     if (kind === "queue") { followups=payload; queueStrip(activeJob()); }
@@ -1612,3 +1613,4 @@ if (api) {
 } else {
   notify("请通过桌面应用打开会话工作台。");
 }
+});

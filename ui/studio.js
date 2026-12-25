@@ -89,6 +89,7 @@ const studio = (() => {
         '<button class="d-btn" data-action="sources">查看诊断</button><button class="d-btn" data-action="connections">供应商</button>'+btn("visit","添加 ACP","skills"))+
       section("Chimera Overdrive · "+version,btn("updates","检查更新")+btn("visit","使用量","usage"));
   });
+  bind("updates",async()=>{notify("正在检查更新…");notify(await call("updates"));});
   add("files",async(ctx,arg)=>{
     if(arg?.name){
       const key=folder+"\n"+arg.name;

@@ -1,7 +1,7 @@
 {
   "name": "agent-workbench",
-  "productName": "会话工作台",
-  "version": "0.8.0",
+  "productName": "Chimera Overdrive",
+  "version": "0.9.0",
   "private": true,
   "type": "module",
   "description": "Chimera Overdrive — local coding agent workbench",
@@ -9,9 +9,11 @@
   "main": "src/main.mjs",
   "scripts": {
     "start": "electron .",
-    "check": "node scripts/check.mjs && node scripts/dispatch.test.mjs && node scripts/repository.test.mjs && node scripts/team.test.mjs && node scripts/relay.test.mjs",
+    "check": "node scripts/check.mjs && node scripts/dispatch.test.mjs && node scripts/repository.test.mjs && node scripts/team.test.mjs && node scripts/relay.test.mjs && node scripts/remote.test.mjs",
     "check:desktop": "node scripts/desktop.test.mjs",
-    "pack:win": "node scripts/package.mjs"
+    "pack": "node scripts/package.mjs",
+    "pack:win": "node scripts/package.mjs",
+    "package:release": "node scripts/package.mjs --archive"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "0.3.333",
@@ -31,8 +33,40 @@
     "playwright-core": "1.66.1"
   },
   "license": "MIT",
+  "build": {
+    "appId": "Local.AgentWorkbench",
+    "productName": "Chimera Overdrive",
+    "executableName": "AgentWorkbench",
+    "directories": {
+      "output": "dist/release"
+    },
+    "win": {
+      "icon": "assets/workbench.ico",
+      "target": "nsis",
+      "signAndEditExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "artifactName": "Chimera-Overdrive-Setup-${version}-x64.exe"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Arcueid77",
+        "repo": "chimera-overdrive"
+      }
+    ]
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/Arcueid77/chimera-overdrive.git"
+  },
+  "overrides": {
+    "electron-updater": {
+      "semver": "^7.8.6"
+    },
+    "hono": "^4.13.26"
   }
 }

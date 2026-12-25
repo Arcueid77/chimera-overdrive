@@ -4,6 +4,8 @@ import { readFile,stat,writeFile } from "node:fs/promises";
 import path from "node:path";
 import { git, isolate, projectOperation } from "./repository.mjs";
 import { manage } from "./extensions.mjs";
+import { updates } from "./updates.mjs";
+import { Remote } from "./remote.mjs";
 import { Team } from "./team.mjs";
 import { Panels } from "./panels.mjs";
 import { Preferences, ccSwitchEntries, importCcSwitch } from "./preferences.mjs";
@@ -20,13 +22,15 @@ let window;
 let tray;
 let workbench;
 let team;
+let remote;
 let preferences;
 let quitting = false;
 let confirmingQuit = false;
 const notified = new Map();
 
-app.setName("会话工作台");
-if (process.env.AGENT_WORKBENCH_USER_DATA) app.setPath("userData", process.env.AGENT_WORKBENCH_USER_DATA);
+app.setName("Chimera Overdrive");
+// Keep existing projects, dispatch history and encrypted connections across the rename.
+app.setPath("userData", process.env.AGENT_WORKBENCH_USER_DATA || path.join(app.getPath("appData"), "会话工作台"));
 if (process.platform === "win32") app.setAppUserModelId("Local.AgentWorkbench");
 
 function publish(kind, payload) {
@@ -94,7 +98,7 @@ function trayMenu() {
 function createWindow() {
   window = new BrowserWindow({
     width: 1320, height: 860, minWidth: 800, minHeight: 560,
-    title: "会话工作台", icon: binaryIcon, show: false, autoHideMenuBar: true,
+    title: "Chimera Overdrive", icon: process.platform==="win32"?binaryIcon:trayIcon, show: false, autoHideMenuBar: true,
     backgroundColor: nativeTheme.shouldUseDarkColors ? "#222320" : "#fbfaf6",
     webPreferences: {
       preload: path.join(here, "preload.cjs"),
@@ -187,6 +191,7 @@ function bindActions() {
       const reply=await dialog.showMessageBox(window,{type:"question",message,detail,buttons:["取消","确认"],defaultId:0,cancelId:0});
       if(reply.response!==1)throw Error("已取消。");
     };
+    if(data.action==="updates")return updates(window,workbench);
     if (data.action==="clone"){
       const url=new URL(data.url);
       if(url.protocol!=="https:"||url.username||url.password||url.search||url.hash)throw Error("请输入不含密钥的 HTTPS 仓库地址。");
@@ -199,6 +204,9 @@ function bindActions() {
       publish("catalog",null);
       return folder;
     }
+    if(data.action==="remoteState")return remote.status();
+    if(data.action==="remoteStart")return remote.start(data.cwd,data,confirm);
+    if(data.action==="remoteStop")return remote.stop();
     if (data.action.startsWith("web")) return panels.browse(data);
     if (data.action==="binary") {
       const files=await dialog.showOpenDialog(window,{title:"选择可执行文件",properties:["openFile"]});
@@ -338,6 +346,7 @@ async function boot() {
   preferences = new Preferences(path.join(app.getPath("userData"), "workbench.json"), safeStorage);
   await preferences.load();
   workbench = new Workbench(preferences, publish, app.getVersion());
+  remote=new Remote(workbench);
   team=new Team(workbench);
   team.startClock();
   applyAppearance();
@@ -364,6 +373,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on("activate", () => { if (workbench) present(); });
   app.on("before-quit", () => {
     quitting = true;
+    remote?.stop();
     team?.close();
     workbench?.stopDiscovery();
     workbench?.stopAll();

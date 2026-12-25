@@ -1,0 +1,51 @@
+name: Desktop
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths:
+      - 'src/**'
+      - 'ui/**'
+      - 'assets/**'
+      - 'scripts/**'
+      - 'package*.json'
+      - '.github/workflows/desktop.yml'
+permissions:
+  contents: read
+jobs:
+  test-and-package:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04, macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run check
+      - run: npm run package:release
+      - name: Smoke test the packaged desktop on Windows
+        if: runner.os == 'Windows'
+        run: node scripts/desktop.test.mjs (Get-Content -Raw dist/executable.txt)
+      - name: Smoke test the packaged desktop on macOS
+        if: runner.os == 'macOS'
+        run: node scripts/desktop.test.mjs "$(cat dist/executable.txt)"
+      - name: Smoke test the packaged desktop on Linux
+        if: runner.os == 'Linux'
+        run: xvfb-run -a node scripts/desktop.test.mjs "$(cat dist/executable.txt)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chimera-${{ matrix.os }}
+          path: |
+            dist/release/Chimera-*
+            dist/release/latest.yml
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 5
