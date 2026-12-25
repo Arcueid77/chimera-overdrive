@@ -24,6 +24,8 @@ contextBridge.exposeInMainWorld("workbench", {
   clipboardImage: (data) => invoke("clipboard-image", { data }),
   openReference: (data) => invoke("open-reference", data),
   revealReference: (path) => invoke("reveal-reference", { path }),
+  followup: (data) => invoke("followup", data),
+  studio: (action, data = {}) => invoke("studio", { ...data, action }),
   send: (data) => invoke("send", data),
   queueOriginal: (data) => invoke("queue-original", data),
   checkRun: (id) => invoke("check-run", { id }),

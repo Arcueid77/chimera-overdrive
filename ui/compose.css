@@ -1,0 +1,15 @@
+.composer{position:relative}
+#completion{position:absolute;left:0;right:0;bottom:calc(100% + 6px);max-height:min(315px,40vh);padding:6px;overflow:auto;z-index:10;background:var(--surface);border:1px solid var(--rule);border-radius:12px;box-shadow:var(--shadow-pop)}
+#completion button{display:flex;align-items:center;text-align:left;width:100%;padding:9px;gap:9px;border-radius:7px}
+#completion button[aria-selected=true],#completion button:hover{background:var(--selected)}
+#completion span,#completion small{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#completion span{flex-shrink:0;max-width:73%;font-weight:600}
+#completion small{color:var(--muted);margin-left:auto}
+.q-text{display:block;resize:vertical;width:100%;padding:10px;border:1px solid var(--rule);background:var(--paper);border-radius:7px;margin-top:5px}
+.q-item{margin-block:16px}
+#queue-status{font-size:11px;color:var(--muted)}
+#enqueue,#steer{color:var(--copper);font-weight:600}
+.tool-log .tool-row pre{margin:8px 0;grid-column:1 / -1;white-space:pre-wrap;word-break:break-word;max-height:300px;overflow:auto;background:var(--rail);font:12px/1.6 Consolas,monospace;padding:10px;border-radius:6px}
+.tool-log .tool-row{border-left:2px solid var(--rule-strong);padding-left:10px}
+.tool-log .tool-row.completed{border-color:var(--jade)}
+.tool-log .tool-row.failed{border-color:var(--danger)}

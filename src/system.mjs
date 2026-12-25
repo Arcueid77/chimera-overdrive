@@ -234,11 +234,11 @@ export function previewText(source, limit = 110) {
   return source.replace(/\s+/g, " ").trim().slice(0, limit);
 }
 
-export function safeError(error, secretValues = []) {
+export function safeError(error, secretValues = [], limit = 800) {
   let detail = error?.message || String(error || "操作未完成");
   for (const secret of secretValues) if (secret?.length > 3) detail = detail.split(secret).join("[已隐藏]");
   return detail
     .replace(/\b(?:sk-(?:ant-)?|gh[opusr]_|AIza)[A-Za-z0-9_-]{10,}\b/g, "[已隐藏]")
     .replace(/\b(Bearer\s+)[^\s,;"']+/gi, "$1[已隐藏]")
-    .slice(0, 800);
+    .slice(0, limit);
 }

@@ -148,7 +148,7 @@ export async function runClaude(context) {
           const tool = tools.get(result.tool_use_id);
           if (result.type === "tool_result" && tool) {
             tools.delete(result.tool_use_id);
-            context.tool({ ...tool, status: result.is_error ? "failed" : "completed" });
+            context.tool({ ...tool, text: [tool.text, previewText(fullText(result.content), 4000)].filter(Boolean).join("\n"), status: result.is_error ? "failed" : "completed" });
           }
         }
       }
@@ -158,6 +158,7 @@ export async function runClaude(context) {
           await context.bind(scope, event.session_id);
         }
         sawResult = true;
+        context.usage?.({ input: event.usage?.input_tokens, output: event.usage?.output_tokens, usd: event.total_cost_usd });
         const modelUsage = event.modelUsage?.[observedModel];
         if (modelUsage?.contextWindow) context.reportModel?.({ model: observedModel, ...modelUsage });
         if (event.is_error || event.subtype !== "success") {

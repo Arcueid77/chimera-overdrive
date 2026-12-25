@@ -40,6 +40,7 @@ const sidebarHidden = () => document.querySelector(".workspace").classList.conta
 
 const view = { active: "", expanded: new Set(), shown: new Map(), drafts: {}, attachments: {}, positions: {}, agent: "all",
   showHidden: false, showArchived: false, hideTemporary: false };
+let followups = [];
 const jobs = new Map();
 const pages = new Map();
 const pendingRequests = new Map();
@@ -191,6 +192,7 @@ function drawTree() {
 function applySnapshot(value, { refreshHistory = false } = {}) {
   if (!value) return;
   preferences = value.preferences;
+  followups = value.followups || [];
   installed = value.agents;
   forkRanges = value.forkRanges || [];
   version = value.version || version;
@@ -278,7 +280,7 @@ function toolList(tools, open = false) {
   const labels = { in_progress: "执行中", pending: "等待", completed: "完成", failed: "失败", declined: "已拒绝" };
   return '<details class="tool-log"' + (open ? " open" : "") + "><summary>" + ICON.wrench + tools.length + " 项工具活动</summary>" +
     tools.map((tool) => '<div class="tool-row ' + escape(tool.status || "") + '"><b>' + escape(tool.title || "工具调用") + "</b>" +
-      '<span class="tool-status">' + escape(labels[tool.status] || "") + '</span>' + (tool.text ? "<p>" + escape(tool.text) + "</p>" : "") + "</div>").join("") + "</details>";
+      '<span class="tool-status">' + escape(labels[tool.status] || "") + '</span>' + (tool.text ? "<pre>" + escape(tool.text) + "</pre>" : "") + "</div>").join("") + "</details>";
 }
 
 function assistant(text, agent, time, tools, extra = "") {
@@ -351,7 +353,7 @@ function drawHistory() {
   const content = page.items.map((entry, index) => '<div data-history-index="' + index + '"' +
     (index === page.match ? ' class="history-match"' : '') + '>' + (entry.role === "user" ? userMessage(entry.text, entry.attachments) :
       assistant(entry.text, currentEntry.agent, entry.time, entry.tools)) + (forkHere && entry.forkFingerprint && entry.text
-      ? '<div class="history-actions"><button class="quiet" type="button" data-action="fork-at-message" data-index="' + index + '">从此处 Fork</button></div>' : "") + '</div>').join("");
+      ? '<div class="history-actions"><button class="quiet" data-quote="' + index + '">' + (entry.role === 'user' ? "复用" : "引用") + '</button><button class="quiet" type="button" data-action="fork-at-message" data-index="' + index + '">从此处 Fork</button></div>' : "") + '</div>').join("");
   const empty = !content && page.before == null ? '<div class="callout">' +
     (page.missing ? "暂未找到本机记录。可用原 Agent 打开此会话。" : "这条会话暂无可预览的文字记录。") + "</div>" : "";
   target.innerHTML = older + (page.searchPage ? '<button class="secondary older" type="button" data-action="latest-history">回到最新消息</button>' : "") + content + empty;
@@ -395,7 +397,7 @@ function drawLive() {
   const runningMessage = job.state === "starting" ? "正在连接 " + agentInfo(job.agent).name + "…" :
     job.state === "queued" ? "已排队，由原 Codex 会话处理。" :
     job.state === "running" && !job.text ? "正在等待回复…" : "";
-  const content = userMessage(job.prompt, job.attachments) +
+  const content = userMessage(job.prompt, job.attachments) + (job.steered || []).map(text=>userMessage(text)).join("") +
     (job.text || job.tools.length ? assistant(job.text, job.agent, 0, job.tools, job.providerName || "本机 CLI") : "") +
     job.approvals.map((card) => approvalCard(job, card)).join("") +
     (job.error ? '<div class="callout error" role="alert">' + escape(job.error) + "</div>" :
@@ -414,6 +416,7 @@ function drawComposer() {
   const job = activeJob();
   const busy = onGoing(job);
   const attachments = view.attachments[entry.key] || [];
+  queueStrip(job);
   updateDraftContext(entry, attachments, busy);
   drawDraftAttachments(attachments, busy);
   const readiness = get("resume-state");
@@ -453,7 +456,7 @@ function drawComposer() {
     picker.disabled = busy || !agent.installed;
   }
   const base = entry.fork ? "输入要在目标 CLI 继续的消息" : entry.draft ? "在此目录开始一条会话" : "继续这个会话";
-  message.placeholder = busy ? "Agent 运行中…" : base + "…（Enter 发送）";
+  message.placeholder = busy ? "输入补充内容，Enter 排队…" : base + "…  @ 引用   / 命令";
   message.classList.toggle("busy", busy);
   const status = get("send-status");
   status.hidden = !busy;
@@ -1170,7 +1173,7 @@ function sources() {
 
 function settings() {
   const theme = preferences.appearance || "system";
-  showDialog("设置", (version ? '<p class="dialog-sub">会话工作台 ' + escape(version) + '</p>' : '') + '<label class="field">外观<select id="theme">' +
+  showDialog("设置", '<button class="secondary" data-queue-dialog>消息队列</button>' + (version ? '<p class="dialog-sub">会话工作台 ' + escape(version) + '</p>' : '') + '<label class="field">外观<select id="theme">' +
     [["system", "跟随系统"], ["light", "浅色"], ["dark", "深色"]].map(([id, label]) =>
       '<option value="' + id + '"' + (id === theme ? " selected" : "") + ">" + label + "</option>").join("") +
     '</select></label><label class="check"><input type="checkbox" id="close-tray"' + (preferences.closeToTray ? " checked" : "") +
@@ -1548,7 +1551,7 @@ document.addEventListener("keydown", (event) => {
   }
   if (event.target === message && event.key === "Enter" && !event.shiftKey) {
     event.preventDefault();
-    if (!onGoing(activeJob())) void submit().catch((error) => notify(error.message));
+    void (onGoing(activeJob()) ? follow(event.ctrlKey ? "steer" : "queue") : submit()).catch(error=>notify(error.message));
   }
   if (event.target.id === "search-input" && event.key === "Enter") modal.querySelector(".result")?.click();
   if (activeModal?.mode === "search" && ["ArrowDown", "ArrowUp"].includes(event.key)) {
@@ -1561,7 +1564,8 @@ document.addEventListener("keydown", (event) => {
 
 if (api) {
   api.onEvent(({ kind, payload }) => {
-    if (kind === "run") received(payload);
+    if (kind === "queue") { followups=payload; queueStrip(activeJob()); }
+    else if (kind === "run") received(payload);
     else if (kind === "catalog") refreshSoon();
     else if (kind === "preferences") { preferences = payload; refreshSoon(); }
     else if (kind === "error") notify(payload);

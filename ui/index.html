@@ -7,7 +7,9 @@
   <title>会话工作台</title>
   <link rel="stylesheet" href="workspace.css">
   <script defer src="../node_modules/markdown-it/dist/browser/markdown-it.umd.min.js"></script>
+  <link rel="stylesheet" href="compose.css">
   <script defer src="workspace.js"></script>
+  <script defer src="compose.js"></script>
 </head>
 <body>
   <div class="workspace">
@@ -67,6 +69,7 @@
       <div class="composer-area" id="composer-area" hidden>
         <div class="composer">
           <label class="visually-hidden" for="message">发送消息</label>
+          <div id="completion" role="listbox" hidden></div>
           <textarea id="message" placeholder="继续这个会话…" rows="2"></textarea>
           <div id="draft-attachments" class="attachment-list" aria-label="待发送附件" hidden></div>
           <button id="draft-context" type="button" class="quiet draft-context" data-action="fork" aria-live="polite" hidden></button>
@@ -78,6 +81,9 @@
             <span class="execution-wrap" id="execution-wrap" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/></svg><select id="execution-mode" class="execution-mode" aria-label="执行模式"></select></span>
             <button type="button" id="resume-state" class="quiet resume-state" data-action="inspect-session" hidden></button>
             <button type="button" id="queue-original" class="quiet" data-action="queue-original" hidden>排队到原会话</button>
+            <button type="button" id="queue-status" class="quiet" title="用量与消息队列" hidden></button>
+            <button type="button" id="enqueue" class="quiet" hidden>下一轮</button>
+            <button type="button" id="steer" class="quiet" hidden>即时补充</button>
             <span class="send-side"><span id="send-status" class="send-status" aria-live="polite">Enter 发送</span><button id="send" type="button" class="send" data-action="send" aria-label="发送消息" title="发送消息"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" width="15" height="15"><path d="m5 12 7-7 7 7"/><path d="M12 19V5"/></svg></button></span>
           </div>
         </div>

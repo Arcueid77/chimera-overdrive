@@ -78,11 +78,11 @@ async function handleRequest(context, method, params) {
 
 function codexTool(item) {
   if (item.type === "commandExecution") return {
-    id: item.id, title: "终端", status: item.status, text: previewText(item.command, 2000),
+    id: item.id, title: "终端", status: item.status, text: [item.command, item.aggregatedOutput?.slice(-4500)].filter(Boolean).join("\n"),
   };
   if (item.type === "fileChange") return {
     id: item.id, title: "文件改动", status: item.status,
-    text: (item.changes || []).map((change) => change.path).join("\n").slice(0, 2200),
+    text: (item.changes || []).map((change) => [change.path,change.diff].filter(Boolean).join("\n")).join("\n").slice(0, 2200),
   };
   if (["mcpToolCall", "dynamicToolCall", "webSearch", "collabAgentToolCall"].includes(item.type)) return {
     id: item.id, title: item.tool || (item.type === "webSearch" ? "搜索" : "工具调用"),
@@ -130,6 +130,8 @@ export async function runCodex(context) {
       if (method === "thread/name/updated" && payload.threadName) context.title(payload.threadName);
       if (method === "thread/tokenUsage/updated" && payload.tokenUsage?.modelContextWindow) {
         context.reportModel?.({ window: payload.tokenUsage.modelContextWindow });
+        const u = payload.tokenUsage.last;
+        if (prompting && u) context.usage?.({ used: u.totalTokens, input: u.inputTokens, output: u.outputTokens });
       }
       if (!prompting || (turnId && payload.turnId && payload.turnId !== turnId)) return;
       if (method === "turn/started" && !turnId) turnId = payload.turn?.id;
@@ -215,6 +217,9 @@ export async function runCodex(context) {
       ...(selected.model ? { model: selected.model } : {}), ...(selected.effort ? { effort: selected.effort } : {}),
     }, 60000);
     turnId = turn?.turn?.id || turnId;
+    if (turnId) context.steering?.((text) => rpc.call("turn/steer", {
+      threadId, expectedTurnId: turnId, input: [{ type: "text", text, text_elements: [] }],
+    }, 15000));
     if (signal.aborted) stop();
     const end = await Promise.race([finished, rpc.exited.then((error) => Promise.reject(error))]);
     if (end?.status === "failed") throw new Error(end.error?.message || "Codex 本轮失败。");

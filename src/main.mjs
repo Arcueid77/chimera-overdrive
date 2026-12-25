@@ -2,6 +2,7 @@ import { app, BrowserWindow, Menu, Notification, Tray, dialog, ipcMain, nativeIm
 import { fileURLToPath } from "node:url";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
+import { listFiles, skills } from "./files.mjs";
 import { Preferences, ccSwitchEntries, importCcSwitch } from "./preferences.mjs";
 import { Workbench } from "./workbench.mjs";
 import { previewReference, resolveReference, saveClipboardImage, verifyAttachments } from "./content.mjs";
@@ -175,6 +176,13 @@ function bindActions() {
     if (reference.kind !== "file") throw new Error("请选择本机文件。");
     shell.showItemInFolder(reference.path);
   });
+  register("studio", async (data) => {
+    const cwd = workbench.knownProject(data.cwd);
+    if (data.action === "find") return listFiles(cwd, data.q, 75);
+    if (data.action === "skills") return skills(cwd);
+    throw Error("不支持该操作。");
+  });
+  register("followup", (input) => workbench.followup(input));
   register("send", (input) => workbench.send(input));
   register("queue-original", (input) => workbench.queue(input));
   register("check-run", (input) => workbench.checkPending(input.id));

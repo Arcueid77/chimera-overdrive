@@ -216,6 +216,7 @@ export async function runAcp(context) {
       const update = params.update || {};
       if (update.sessionUpdate === "usage_update" && update.size) {
         currentUsage = update;
+        context.usage?.({ used: update.used });
         context.reportModel?.({ window: update.size });
       }
       if (!accepting) return;
@@ -274,6 +275,8 @@ export async function runAcp(context) {
     const result = await rpc.call("session/prompt", { sessionId: nativeId,
       prompt: [{ type: "text", text: prompt }, ...images.map(({ mimeType, data }) => ({ type: "image", mimeType, data }))],
     }, 4 * 60 * 60 * 1000);
+    if (result?.usage) context.usage?.({ input: result.usage.inputTokens, output: result.usage.outputTokens });
+    if (result?.stopReason === "cancelled") throw Error("Agent 已取消本轮。");
     if (result?.stopReason === "refusal") throw new Error("Agent 拒绝了此请求。");
   } finally {
     signal.removeEventListener("abort", stop);

@@ -1,3 +1,4 @@
+import { Dispatch } from "./dispatch.mjs";
 import { randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { tmpdir } from "node:os";
@@ -63,6 +64,8 @@ export class Workbench {
     this.messageIndex = new MessageIndex(path.join(path.dirname(preferences.location), "message-index.sqlite"));
     this.turnChanges = new TurnChanges(path.join(path.dirname(preferences.location), "turn-changes.sqlite"));
     this.publish = publish;
+    this.dispatch = new Dispatch(path.join(path.dirname(preferences.location), "studio.sqlite"), (data) => this.send(data),
+      () => this.publish("queue", this.dispatch.list()));
     this.version = version;
     const discoveryHome = process.env.AGENT_WORKBENCH_DISCOVERY_HOME;
     this.catalog = new SessionCatalog(discoveryHome ? { userHome: discoveryHome, inheritShell: false } : undefined);
@@ -86,6 +89,7 @@ export class Workbench {
     this.cancelSearch();
     this.#forkPreview?.abort();
     this.messageIndex.close();
+    this.dispatch.close();
     this.turnChanges.close();
   }
 
@@ -160,7 +164,7 @@ export class Workbench {
       projects: groupProjects(views, preferences.directories).map((project) => ({ ...project,
         manual: manual.has(directoryKey(project.cwd)), temporary: temporaryDirectory(project.cwd),
       })),
-      agents: info, preferences, forkRanges, version: this.version,
+      agents: info, preferences, followups: this.dispatch.list(), forkRanges, version: this.version,
       runs: Array.from(this.#jobs.values(), (job) => this.#publicJob(job)),
     };
   }
@@ -424,6 +428,18 @@ export class Workbench {
     return folder;
   }
 
+  async followup({ id, action, prompt }) {
+    if (action === "edit") return this.dispatch.edit(id,prompt);
+    if (action === "resume") return this.dispatch.resume(id);
+    const job = this.#jobs.get(id);
+    if (action === "queue") return this.dispatch.enqueue(job,prompt);
+    this.dispatch.validate(prompt);
+    if (action !== "steer" || !job?.steer || job.state !== "running") throw Error("本轮不支持即时插话。");
+    await job.steer(prompt);
+    (job.steered ||= []).push(prompt);
+    this.#send(job,true);
+  }
+
   async queue(input) {
     const entry = this.catalog.get(input.key);
     const prompt = typeof input.prompt === "string" ? input.prompt.trim() : "";
@@ -504,7 +520,7 @@ export class Workbench {
       state: job.state, text: job.text, error: job.error, connection: job.connection, providerName: job.providerName,
       draftKey: job.draftKey, executionMode: job.executionMode, fork: job.fork, attachments: job.attachments,
       modelSelection: job.modelSelection, modelInfo: job.modelInfo,
-      handoff: job.handoff,
+      handoff: job.handoff, steer: !!job.steer, steered: job.steered, usage: job.usage,
       tools: [...job.tools.values()], approvals: [...job.approvals.values()].map((item) => item.card),
     };
   }
@@ -611,11 +627,21 @@ export class Workbench {
       agent: job.agent, cwd: job.cwd, entry, prompt: job.prompt, executionMode: job.executionMode, runtime, signal,
       modelSelection: job.modelSelection, forkOrigin: origin,
       dispatched: async () => { job.dispatched = true; await this.#persistRun(job); },
+      steering: (handler) => {
+        job.steer = handler;
+        if (job.state === "starting") job.state = "running";
+        this.#send(job, true);
+      },
+      usage: (data) => {
+        job.usage ||= {};
+        for (const [name,value] of Object.entries(data)) if (Number.isFinite(value) && value >= 0) job.usage[name] = value;
+        this.#send(job);
+      },
       reportModel: (value) => {
         const previous = value?.model && job.modelInfo?.model && value.model !== job.modelInfo.model
           ? { models: job.modelInfo.models, efforts: job.modelInfo.efforts } : job.modelInfo;
         const next = modelReport({ ...previous, ...value });
-        if (next.model || next.effort || next.models.length || next.efforts.length) {
+        if (next.model || next.window || next.effort || next.models.length || next.efforts.length) {
           job.modelInfo = next;
           this.#send(job);
         }
@@ -627,6 +653,7 @@ export class Workbench {
           title: previewText(job.prompt, 90), ...detail,
         });
         job.key = record.key;
+        this.dispatch.bind(job.id, job.key);
         await this.preferences.bind(record, job.connection, job.executionMode, job.fork || undefined, job.modelSelection);
         await this.#persistRun(job);
         this.publish("catalog", null);
@@ -652,7 +679,7 @@ export class Workbench {
         if (!item?.id) return;
         const previous = job.tools.get(item.id) || { title: "工具调用", text: "", status: "in_progress" };
         const patch = Object.fromEntries(Object.entries(item).filter(([, value]) => Boolean(value)));
-        job.tools.set(item.id, { ...previous, ...patch, text: safeError(patch.text || previous.text || " ", runtime.secrets).trim() });
+        job.tools.set(item.id, { ...previous, ...patch, text: safeError(patch.text || previous.text || " ", runtime.secrets, 6000).trim() });
         if (job.tools.size > 180) job.tools.delete(job.tools.keys().next().value);
         this.#send(job);
       },
@@ -698,6 +725,7 @@ export class Workbench {
       job.state = signal.aborted ? "stopped" : "failed";
       if (!signal.aborted) job.error = safeError(error, runtime.secrets);
     } finally {
+      job.steer = null;
       for (const entry of job.approvals.values()) entry.resolve(null);
       job.approvals.clear();
       if (baseline && job.key && job.dispatched) {
@@ -723,6 +751,7 @@ export class Workbench {
       if (job.state === "failed" || job.state === "completed") this.publish("catalog", null);
       await this.preferences.clearRun(job.id).catch((error) => this.publish("error", safeError(error)));
       this.#send(job, true);
+      try { this.dispatch.finish(job); } catch (error) { this.publish("error", safeError(error)); }
       if (job.key && job.state === "completed") {
         if (acpAgents.includes(job.agent)) void this.refreshAgent(job.agent, true);
         else void this.refreshDisk();
