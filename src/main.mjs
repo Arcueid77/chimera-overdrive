@@ -1,8 +1,8 @@
 import { app, BrowserWindow, Menu, Notification, Tray, dialog, ipcMain, nativeImage, nativeTheme, safeStorage, shell } from "electron";
 import { fileURLToPath } from "node:url";
-import { writeFile } from "node:fs/promises";
+import { readFile,stat,writeFile } from "node:fs/promises";
 import path from "node:path";
-import { git, projectOperation } from "./repository.mjs";
+import { git, isolate, projectOperation } from "./repository.mjs";
 import { manage } from "./extensions.mjs";
 import { Panels } from "./panels.mjs";
 import { Preferences, ccSwitchEntries, importCcSwitch } from "./preferences.mjs";
@@ -203,6 +203,31 @@ function bindActions() {
     }
     const cwd = workbench.knownProject(data.cwd);
     if (["skills","extensions","extensionAdd","extensionRemove","extensionTest","extensionToggle","diagnose","pricing"].includes(data.action))return manage(workbench,cwd,data,confirm);
+    if (data.action==="isolate"){
+      const item=await isolate(cwd,path.join(app.getPath("userData"),"worktrees"),data.head||"HEAD");
+      await preferences.addFolder(item.cwd);
+      workbench.dispatch.set("checkout:"+item.cwd,{source:cwd,head:item.head});
+      return {...item,snapshot:workbench.snapshot()};
+    }
+    if(data.action==="importChat"){
+      const files=await dialog.showOpenDialog(window,{title:"将导出的对话导入草稿",properties:["openFile"],filters:[{name:"记录",extensions:["json"]}]});
+      if(!files.filePaths[0])return;
+      const file=files.filePaths[0];
+      if((await stat(file)).size>8000000)throw Error("请选择 8 MB 以下的导出记录。");
+      const rows=JSON.parse(await readFile(file,"utf8")).messages;
+      if(!Array.isArray(rows))throw Error("缺少 messages 记录。");
+      const text=JSON.stringify(rows.filter(r=>r&&["user","assistant"].includes(r.role)&&typeof r.text==="string").map(({text,role})=>({text,role})));
+      if(text.length>50000)throw Error("导入文本过长，请分段导出或使用原会话 Fork。");
+      return text;
+    }
+    if(["notes","saveNote","forget"].includes(data.action)){
+      const key="notes:"+cwd,notes=workbench.dispatch.get(key);
+      if(data.action==="notes")return notes;
+      if(data.action==="forget")return workbench.dispatch.set(key,notes.filter(n=>n.id!==data.id));
+      if(!data.text?.trim())throw Error("请填写内容。");
+      return workbench.dispatch.set(key,[{id:crypto.randomUUID(),text:data.text.slice(0,8000)},...notes]);
+    }
+    if (data.action==="recall")return workbench.recall(data.key,data.q);
     if (data.action.startsWith("term")) return panels.terminal(data,cwd);
     if (data.action==="stats") return workbench.dispatch.stats(data.all?"":cwd,data.since||0);
     return projectOperation(cwd,data,confirm);

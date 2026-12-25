@@ -745,8 +745,19 @@ function showFork(source, draft, messageAnchor) {
     '<label class="field">历史范围<select id="fork-range">' + options(forkRanges.filter((range) => range.id !== "through" || anchor), selectedRange) + '</select></label>' +
     '<div class="fork-fields"><label class="field">目标模型<input id="fork-model" placeholder="沿用目标 CLI 的模型" maxlength="240" spellcheck="false"></label>' +
     '<label class="field">手填窗口（可选）<input id="fork-window" type="number" min="1" step="1" placeholder="自动探测，单位 tokens" value="' + escape(draft?.fork.window) + '"></label></div>' +
+    '<label class="field">代码状态<select id="fork-code"><option value="">共享当前目录，保留现有改动</option></select></label>'+
+    '<div id="fork-base" class="dialog-sub">消息检查点只截取对话。独立目录从 Git 提交创建，不复制未提交文件。</div>'+
+    '<label class="check"><input id="fork-recall" type="checkbox" '+(draft?.fork.recall?"checked":"")+'>本轮允许目标 Agent 通过 MCP 查阅所选原文（需 Node.js）</label>'+
     '<div id="fork-preview" aria-live="polite"></div>' + buttons("create-fork", draft ? "应用到草稿" : "创建分支草稿"),
-    { mode: "fork", source, draft, stored, anchor, excluded: new Set(draft?.fork.excluded), shown: 80 });
+    { mode: "fork", source, draft, stored, anchor, pinned:new Set(draft?.fork.pinned), excluded: new Set(draft?.fork.excluded), shown: 80 });
+  const state=activeModal;
+  const optionsEl=get("fork-code");
+  if(draft?.fork.checkout)optionsEl.add(new Option("沿用独立目录","existing",true,true));
+  void api.studio("git",{cwd:source.cwd}).then(repo=>{
+    if(activeModal!==state)return;
+    get("fork-base").textContent=(repo.branch||"分离 HEAD")+" · "+repo.head.slice(0,8)+" · "+repo.files.length+" 处改动。对话检查点不回退文件，独立目录仅含选定提交。";
+    for(const c of repo.commits)optionsEl.add(new Option("独立目录 · "+c.id.slice(0,7)+" "+c.title,c.id));
+  }).catch(()=>{});
   updateForkOptions(defaultAgent);
   void previewFork();
 }
@@ -772,7 +783,7 @@ function forkForm() {
   return { agent, connection: get("fork-connection").value, executionMode: get("fork-execution-mode").value,
     modelSelection: { model: get("fork-model").value.trim(), effort },
     fork: { sourceKey: source.key, sourceTitle: source.title, sourceAgent: source.agent, range: get("fork-range").value,
-      ...(anchor ? { anchor } : {}), excluded: [...excluded],
+      ...(anchor ? { anchor } : {}), excluded: [...excluded], pinned:[...activeModal.pinned], recall:get("fork-recall").checked,
       ...(get("fork-window").value ? { window: Number(get("fork-window").value) } : {}) } };
 }
 
@@ -795,37 +806,56 @@ async function previewFork() {
     drawForkPreview(state, data.agent);
     create.disabled = false;
   } catch (error) {
-    if (activeModal === state && state.request === request) output.innerHTML = '<p class="callout error">' + escape(error.message) + '</p>';
+    if (activeModal === state && state.request === request) output.innerHTML = '<p class="callout error">' + escape(error.message) + '</p><button class="secondary" data-action="reset-pins">重置固定与筛选</button>';
   }
 }
 
 function drawForkPreview(state, agent) {
   const plan = state.plan;
   const label = plan.window ? "上下文窗口 " + formatTokens(plan.window) : "目标窗口未知，使用保守预算";
-  const choices = plan.choices.slice(-state.shown).map((row) => '<label class="check"><input type="checkbox" data-fork-message="' +
-    escape(row.key) + '"' + (state.excluded.has(row.key) ? "" : " checked") + '><span>' +
-    (row.role === "user" ? "你 · " : "回复 · ") + escape(row.excerpt) + '</span></label>').join("");
+  const loss=new Map(plan.losses.map(l=>[l.key,l.status]));
+  const choices = plan.choices.slice(-state.shown).map(row=>{
+    const status=state.excluded.has(row.key)?"排除":loss.get(row.key)==="omitted"?"省略":loss.has(row.key)?"摘录":"完整";
+    return '<div class="relay-row"><label class="check"><input type="checkbox" data-fork-message="'+escape(row.key)+'" '+(state.excluded.has(row.key)?"":"checked")+'>'+
+      '<span><b class="'+(status==="完整"?"ok":"partial")+'">'+status+'</b> '+(row.role==="user"?"你":"回复")+" · "+escape(row.excerpt)+'</span></label>'+
+      '<label class="check"><input type="checkbox" data-fork-pin="'+escape(row.key)+'" '+(state.pinned.has(row.key)?"checked":"")+'>固定</label></div>';
+  }).join("");
   get("fork-preview").innerHTML = '<div class="callout fork-budget"><strong>' + escape(plan.model || agentInfo(agent).name) + '</strong>' +
     (agent === state.source.agent ? '<span>在原 CLI 新建会话，带入所选历史</span>' : "") +
     '<span>' + escape(label + " · " + plan.source) + '</span><span>' + escape("预估发送 " + formatTokens(plan.estimated) + " / " +
     formatTokens(plan.budget) + " tokens，所选历史原始约 " + formatTokens(plan.historyTokens) + " tokens") + '</span><span>' +
-    (plan.compressed ? "发送前会在本机摘录压缩" : "按当前内容可直接带入") + '</span></div>' +
+    ("固定 "+plan.pinnedCount+" · 完整 "+plan.full+" · 摘录 "+plan.partial+" · 省略 "+(plan.losses.length-plan.partial)) + '</span></div>' +
     '<details class="fork-choices"' + (state.showChoices ? " open" : "") + '><summary>选择消息（' + plan.sourceMessages + '/' + plan.choices.length +
     '）</summary><div class="search-results">' + choices + '</div>' + (plan.choices.length > state.shown ?
       '<button class="secondary" type="button" data-action="more-fork-messages">显示更早的消息</button>' : "") + '</details>' +
     '<details class="fork-preview"' + (state.showText ? " open" : "") + '><summary>查看将带入的上下文</summary><pre>' + escape(plan.text) + '</pre></details>';
 }
 
-function createForkDraft() {
+async function createForkDraft() {
   const { source, draft } = activeModal;
   const { agent, connection, executionMode, modelSelection, fork } = forkForm();
   const { range } = fork;
   if (!forkTargets().some((target) => target.id === agent) || !forkRanges.some((item) => item.id === range)) {
     throw new Error("请选择目标 CLI 和历史范围。");
   }
+  fork.freeze=activeModal.plan.freeze;
+  const state=activeModal;
+  const code=get("fork-code").value;
+  if (code==="existing")fork.checkout=draft.fork.checkout;
+  else if (code) {
+    modal.querySelector('[data-action="create-fork"]').disabled=true;
+    try{
+      const result=await api.studio("isolate",{cwd:source.cwd,head:code});
+      if(activeModal!==state)return;
+      applySnapshot(result.snapshot);
+      fork.checkout=result.cwd;
+    }finally{if(activeModal===state)modal.querySelector('[data-action="create-fork"]').disabled=false;}
+  }
+  const target=projects.find(p=>p.cwd===(fork.checkout||source.cwd));
+  if(!target)throw Error("请刷新项目列表。");
   const key = draft?.key || "draft:fork:" + crypto.randomUUID();
   draftInfo.set(key, {
-    key, project: source.project, cwd: source.cwd, agent, title: "分支草稿 · " + source.title, draft: true,
+    key, project: target.id, cwd: target.cwd, agent, title: "分支草稿 · " + source.title, draft: true,
     modelSelection, connection, executionMode,
     fork: { ...fork, draftKey: key },
   });
@@ -1303,7 +1333,8 @@ async function act(button) {
       drawForkPreview(state, get("fork-target").value);
       break;
     }
-    case "create-fork": createForkDraft(); break;
+    case "create-fork": await createForkDraft(); break;
+    case "reset-pins":activeModal.pinned.clear();activeModal.excluded.clear();await previewFork();break;
     case "organize-session": organizeSession(current()); break;
     case "fork-from-menu": showFork(activeModal?.entry); break;
     case "edit-fork": {
@@ -1496,13 +1527,18 @@ document.addEventListener("change", async (event) => {
     drawTree();
     saveView();
   }
-  if (activeModal?.mode === "fork" && ["fork-target", "fork-connection", "fork-range", "fork-model", "fork-window"].includes(target.id)) {
+  if (activeModal?.mode === "fork" && ["fork-target", "fork-connection", "fork-range", "fork-model", "fork-window", "fork-recall"].includes(target.id)) {
     if (target.id === "fork-target") updateForkOptions(target.value);
     void previewFork();
   }
   if (activeModal?.mode === "fork" && target.dataset.forkMessage) {
     if (target.checked) activeModal.excluded.delete(target.dataset.forkMessage);
-    else activeModal.excluded.add(target.dataset.forkMessage);
+    else {activeModal.excluded.add(target.dataset.forkMessage);activeModal.pinned.delete(target.dataset.forkMessage);}
+    void previewFork();
+  }
+  if(activeModal?.mode==="fork" && target.dataset.forkPin){
+    const k=target.dataset.forkPin;
+    if(target.checked){activeModal.pinned.add(k);activeModal.excluded.delete(k);}else activeModal.pinned.delete(k);
     void previewFork();
   }
   if (target.id === "execution-mode") {

@@ -1,3 +1,11 @@
+.lineage{border-left:2px solid var(--rule-strong);padding-left:9px;margin:6px 0}
+.lineage:has(> .d-row .selected){border-color:var(--copper)}
+.relay-row{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;border-bottom:1px solid var(--rule);font-size:12px}
+.relay-row label:last-child{flex-shrink:0}
+.relay-row .ok{color:var(--jade)}
+.relay-row .partial{color:var(--amber)}
+.checklist{max-height:240px;overflow:auto}
+.relay-quote{border-bottom:1px solid var(--rule);padding:8px;overflow:auto}
 .brand-name {font-weight:800;font-style:italic;font-size:16px;letter-spacing:-.055em;white-space:nowrap}
 .brand-name em{color:var(--copper)}
 .dock-toggle{display:flex;align-items:center;justify-content:space-between;margin:0 13px 7px;border-radius:8px;padding:8px 10px;font-weight:600;font-size:13px}

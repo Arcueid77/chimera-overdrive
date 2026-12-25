@@ -1,3 +1,4 @@
+import { connectRecall, snapshotId } from "./recall.mjs";
 import { registerCustom, agentTools } from "./extensions.mjs";
 import { Dispatch } from "./dispatch.mjs";
 import { randomUUID } from "node:crypto";
@@ -200,7 +201,6 @@ export class Workbench {
     if (!source) throw new Error("找不到可读取的源会话历史。");
     const key = JSON.stringify([source.key, source.updated, fork.range, fork.anchor]);
     if (this.#forkHistory?.key === key) return this.#forkHistory.messages;
-    const fingerprint = (row) => forkMessageIdentity(displayMessage(row, this.preferences.forkInfo(source)));
     const readPage = async (before) => {
       if (before != null || (!source.historyDb && !acpAgents.includes(source.agent) && !source.file?.endsWith(".zst"))) {
         return this.history(source.key, before, { includeHandoff: true, signal });
@@ -215,7 +215,10 @@ export class Workbench {
       if (await visitCompressedHistory(source, visit, signal)) return { messages, before: null };
       return this.history(source.key, before, { includeHandoff: true, signal });
     };
-    const messages = await collectHandoff(readPage, fork, signal, fingerprint);
+    const messages = await collectHandoff(async before=>{
+      const page=await readPage(before);
+      return {...page,messages:page.messages.map(row=>displayMessage(row,this.preferences.forkInfo(source)))};
+    }, fork, signal, row=>forkMessageIdentity(row));
     this.#forkHistory = { key, messages };
     return messages;
   }
@@ -251,7 +254,7 @@ export class Workbench {
     const plan = planHandoff(messages, target, promptWithAttachments(prompt, attachments), capacity,
       attachments.filter((item) => item.mimeType?.startsWith("image/")).length);
     if (input.summaryOnly) { const { text, ...summary } = plan; return summary; }
-    return { ...plan, choices: messages.map((row) => ({ key: row.fingerprint, role: row.role, excerpt: previewText(row.text, 130) })) };
+    return { ...plan, freeze:snapshotId(messages), choices: messages.map((row) => ({ key: row.fingerprint, role: row.role, excerpt: previewText(row.text, 130) })) };
   }
 
   cancelSearch(request) {
@@ -338,6 +341,17 @@ export class Workbench {
     } while (true);
     for (const page of pages.reverse()) page.messages.forEach((row, index) => push(row, { before: page.before, index }));
     return collected;
+  }
+
+  async recall(key,query) {
+    const entry=this.catalog.get(key);
+    const fork=entry&&this.preferences.forkInfo(entry);
+    if(!fork||fork.native)throw Error("请选择通过文字接力创建的会话。");
+    const rows=await this.#readFork(fork);
+    const dropped=new Set(fork.excluded);
+    if(fork.freeze&&snapshotId(rows)!==fork.freeze)throw Error("来源已变化，请在源会话手动核对。");
+    return rows.filter(r=>!dropped.has(r.fingerprint)&&r.text.toLowerCase().includes(String(query||"").toLowerCase()))
+      .slice(-60).map(({role,text})=>({role,text:text.slice(0,12000)}));
   }
 
   async exportSession(key, format) {
@@ -580,9 +594,13 @@ export class Workbench {
     if (selection?.native && (source?.agent !== "codex" || agent !== "codex")) {
       throw new Error("完整的 Codex 原生分支需要以 Codex 会话为源和目标。");
     }
-    if (entry && source && projectId(entry.cwd) !== projectId(source.cwd)) throw new Error("源会话的工作目录已变化。");
+    if (selection?.checkout) {
+      const record=this.dispatch.get("checkout:"+selection.checkout,null);
+      if (!record || record.source!==source?.cwd || selection.native) throw Error("此工作目录不属于该分支。");
+    }
+    if (entry && source && projectId(entry.cwd) !== projectId(selection.checkout||source.cwd)) throw new Error("源会话的工作目录已变化。");
     const fork = source ? { ...selection, sourceAgent: source.agent, sourceTitle: source.title, pending: true } : null;
-    const cwd = this.knownProject(entry?.cwd || source?.cwd || input.cwd);
+    const cwd = this.knownProject(entry?.cwd || selection?.checkout || source?.cwd || input.cwd);
     if (!isDirectory(cwd)) throw new Error("本机找不到此工作目录。请确认原目录可访问。");
     const attachments = attachmentRefs(input.attachments);
     const prompt = (typeof input.prompt === "string" ? input.prompt.trim() : "") || (attachments.length ? "请查看附加文件。" : "");
@@ -626,7 +644,7 @@ export class Workbench {
     const origin = job.fork?.sourceAgent === job.agent ? this.catalog.get(job.fork.sourceKey) : null;
     let baseline;
     const tools = agentTools(this.dispatch, job.cwd, job.agent);
-    if (job.agent==="codex" && tools.args.length) runtime={...runtime,args:[...(runtime.args||[]),...tools.args]};
+    let releaseRecall;
     const context = {
       tools,
       agent: job.agent, cwd: job.cwd, entry, prompt: job.prompt, executionMode: job.executionMode, runtime, signal,
@@ -700,14 +718,17 @@ export class Workbench {
         if (!entry) context.forkSource = origin;
         if (!entry && !context.forkSource) throw new Error("找不到 Codex 源会话。");
       } else if (job.fork) {
+        this.#forkHistory=null;
         const messages = await this.#readFork(job.fork, signal);
+        if(job.fork.freeze && job.fork.freeze!==snapshotId(messages)) throw Error("来源历史已变动，请重新打开 Fork 预览并确认。");
+        if(job.fork.recall)releaseRecall=await connectRecall(tools,messages,job.fork,path.dirname(this.preferences.location));
         context.preparePrompt = async (reported, imageCount) => {
           const actual = contextLimits(reported);
           const capacity = !job.fork.window && actual.window
             ? { ...actual, model: reported.model, source: "目标 CLI 本轮报告" }
             : await this.#targetContext(job.agent, job.cwd, job.connection, runtime,
               { model: reported?.model || job.modelSelection.model }, job.fork, signal, origin?.scope);
-          const { text, ...summary } = planHandoff(messages, job.fork, message, capacity, imageCount);
+          const { text, losses, ...summary } = planHandoff(messages, job.fork, message, capacity, imageCount);
           job.handoff = summary;
           this.#send(job, true);
           return text;
@@ -722,6 +743,7 @@ export class Workbench {
         baseline = await captureWorktree(job.cwd);
       }
       if (!signal.aborted) {
+        if(job.agent==="codex" && tools.args.length) context.runtime={...runtime,args:[...(runtime.args||[]),...tools.args]};
         const execute = executors[job.agent] || runAcp;
         await execute(context);
       }
@@ -730,6 +752,7 @@ export class Workbench {
       job.state = signal.aborted ? "stopped" : "failed";
       if (!signal.aborted) job.error = safeError(error, runtime.secrets);
     } finally {
+      if(releaseRecall)await releaseRecall().catch(()=>{});
       job.steer = null;
       for (const entry of job.approvals.values()) entry.resolve(null);
       job.approvals.clear();

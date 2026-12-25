@@ -135,7 +135,7 @@ const suffix = win ? ".exe" : "";
 const platformArch = process.arch === "arm64" ? "arm64" : "x64";
 const rustTarget = process.arch === "arm64" ? "aarch64-pc-windows-msvc" : "x86_64-pc-windows-msvc";
 
-function namedFile(name, accept = () => true) {
+export function namedFile(name, accept = () => true) {
   return (process.env.PATH || "").split(path.delimiter)
     .filter(Boolean)
     .map((entry) => path.join(entry.replace(/^"|"$/g, ""), name))

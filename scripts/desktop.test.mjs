@@ -57,7 +57,18 @@ try{
  await p.click('[data-do="close"]');
  await p.locator('#history [data-action="fork-at-message"]').last().click();
  await p.locator(".fork-budget").waitFor();
- console.log("Preview capture and fork budget passed.");
+ await p.click(".fork-choices summary");
+ await p.locator("[data-fork-pin]").first().check();
+ await p.waitForFunction(()=>document.querySelector(".fork-budget")?.innerText.includes("固定 1"));
+ if(process.env.CHIMERA_SHOTS)await p.screenshot({path:path.join(process.env.CHIMERA_SHOTS,"handoff.png")});
+ await p.click('[data-action="create-fork"]');
+ await p.waitForFunction(()=>document.querySelector("#thread-title").textContent.startsWith("分支草稿"));
+ await p.click(".dock-toggle");
+ for(const name of ["skills","usage","relay"]) {
+   await tab(name);await p.locator("#desk .d-section").first().waitFor();
+   assert.doesNotMatch(await p.locator("#desk").innerText(),/无法完成/);
+ }
+ console.log("Preview capture, pinned relay preview, extension and usage panels passed.");
  assert.deepEqual(errors,[]);
 } catch(e) {
  const p=app.windows()[0];if(p){console.error((await p.locator("body").innerText()).slice(-1100));}

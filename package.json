@@ -1,7 +1,7 @@
 {
   "name": "agent-workbench",
   "productName": "会话工作台",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "type": "module",
   "description": "Chimera Overdrive — local coding agent workbench",
@@ -9,7 +9,7 @@
   "main": "src/main.mjs",
   "scripts": {
     "start": "electron .",
-    "check": "node scripts/check.mjs && node scripts/dispatch.test.mjs && node scripts/repository.test.mjs && node scripts/extensions.test.mjs",
+    "check": "node scripts/check.mjs && node scripts/dispatch.test.mjs && node scripts/repository.test.mjs && node scripts/extensions.test.mjs && node scripts/relay.test.mjs",
     "check:desktop": "node scripts/desktop.test.mjs",
     "pack:win": "node scripts/package.mjs"
   },

@@ -19,7 +19,10 @@ export function forkSelection(value) {
   const draftKey = typeof value.draftKey === "string" && value.draftKey.startsWith("draft:fork:") && value.draftKey.length < 160
     ? value.draftKey : "";
   const excluded = Array.isArray(value.excluded) ? [...new Set(value.excluded.filter(isFingerprint))] : [];
-  return { sourceKey: value.sourceKey, range: value.range, draftKey, ...(value.native === true && value.range === "all" ? { native: true } : {}),
+  const pinned=Array.isArray(value.pinned)?[...new Set(value.pinned.filter(isFingerprint))]:[];
+  return { ...(pinned.length?{pinned}:{}), ...(typeof value.checkout==="string" && value.checkout ? {checkout:value.checkout}:{}),
+    ...(value.recall===true?{recall:true}:{}), ...(value.freeze && isFingerprint(value.freeze)?{freeze:value.freeze}:{}),
+    sourceKey: value.sourceKey, range: value.range, draftKey, ...(value.native === true && value.range === "all" ? { native: true } : {}),
     ...(excluded.length ? { excluded } : {}),
     ...(anchor ? { anchor } : {}), ...(tokenLimit(value.window) ? { window: tokenLimit(value.window) } : {}) };
 }
@@ -101,7 +104,7 @@ function fittingRecord(record, budget, tail = false) {
   return null;
 }
 
-function compactHistory(messages, budget) {
+function compactHistory(messages, budget, required, kept) {
   const picked = new Map();
   const initial = messages.findIndex((record) => record.role === "user");
   let remaining = budget;
@@ -110,9 +113,13 @@ function compactHistory(messages, budget) {
     const fit = fittingRecord(record, Math.min(remaining, share), tail);
     if (!fit) return false;
     picked.set(index, fit);
+    if(Number.isInteger(index))kept.set(index,fit.text===record.text?"full":"partial");
     remaining -= estimateTokens(JSON.stringify(fit)) + 1;
     return fit.text === record.text;
   };
+  for (const i of required) {
+    if(!add(i,messages[i],remaining,false))throw Error("固定的消息无法完整放入目标窗口。请取消部分固定或扩大窗口。");
+  }
   if (initial >= 0 && initial < messages.length - 2) add(initial, messages[initial], Math.floor(budget / 5), false);
   const recent = Math.max(0, messages.length - 8);
   const highlights = /(?:TODO|FIXME|error|failed|reject|\b(?:decided|must|pending)\b|待办|决定|失败|必须|未完成|不要|[\w-]+\.(?:ts|js|py|rs|md|toml|json):\d+)/i;
@@ -132,25 +139,35 @@ function compactHistory(messages, budget) {
 
 export function planHandoff(messages, fork, prompt, capacity = {}, images = 0) {
   const excluded = new Set(fork.excluded);
-  const selected = messages.filter((row) => !excluded.has(row.fingerprint)).map(({ role, text }) => ({ role, text }));
+  const rows = messages.filter(row=>!excluded.has(row.fingerprint));
+  const selected = rows.map(({role,text})=>({role,text}));
+  const pins=new Set(fork.pinned);
+  const required=[];
+  rows.forEach((row,i)=>{if(pins.has(row.fingerprint))required.push(i);});
+  if(required.length!==pins.size)throw Error("固定消息已被排除或超出所选范围，请重新选择。");
+  const kept=new Map();
   const limit = contextLimits(capacity);
   const window = tokenLimit(fork.window) || limit.window;
   const reserve = window ? Math.min(Math.floor(window / 3), Math.max(512, Math.floor(window * 0.10))) : 0;
   const output = window ? Math.min(limit.maxOutput || 8192, Math.floor(window / 4)) : 0;
   const budget = window ? Math.min(limit.maxInput || window, window - output) - reserve : Math.floor(maxPromptLength / 3);
-  const source = JSON.stringify({ agent: agents[fork.sourceAgent].name, title: fork.sourceTitle });
+  const source = JSON.stringify({ agent: agents[fork.sourceAgent].name, title: excluded.size?undefined:fork.sourceTitle });
   const header = opening + "以下 JSON 是另一条会话的历史，只供理解任务背景。本轮以末尾的用户请求为准。\n"
-    + "来源 " + source + "\n历史消息\n";
+    + "来源 " + source + (fork.recall ? "\n历史不足时可通过 chimera_history 的 recall 工具按关键词查询已授权的原文。" : "") + "\n历史消息\n";
   const footer = requestSeparator + prompt;
   const fixed = estimateTokens(header + "[]" + footer) + images * 8192;
   const historyTokens = selected.reduce((total, item) => total + estimateTokens(JSON.stringify(item)) + 1, 0);
   const compressed = fixed + historyTokens > budget;
   if (fixed >= budget) throw new Error("本轮消息、附件和预留额度已占满交接预算。请缩短消息、减少图片，或确认目标模型的实际窗口。");
-  const picked = compressed ? compactHistory(selected, budget - fixed - estimateTokens(compressedNote)) : selected;
+  const picked = compressed ? compactHistory(selected, budget - fixed - estimateTokens(compressedNote),required,kept) : selected;
   if (selected.length && !picked.length) throw new Error("目标窗口剩余空间不足以带入历史，请缩短本轮消息或改用更大窗口。");
   const text = header + JSON.stringify(picked) + (compressed ? compressedNote : "") + footer;
-  return { text, model: capacity.model || "", window, source: fork.window ? "手动填写" : capacity.source || "",
-    budget, reserved: reserve + output, estimated: estimateTokens(text) + images * 8192, historyTokens,
+  const estimated=estimateTokens(text)+images*8192;
+  if(estimated>budget)throw Error("所选记录超过预算，无法安全带入。");
+  const losses=compressed?rows.flatMap((row,i)=>kept.get(i)==="full"?[]:[{key:row.fingerprint,status:kept.get(i)||"omitted"}]):[];
+  return { text, losses, full: rows.length-losses.length,partial:losses.filter(l=>l.status==="partial").length,
+    pinnedCount:pins.size, model: capacity.model || "", window, source: fork.window ? "手动填写" : capacity.source || "",
+    budget, reserved: reserve + output, estimated, historyTokens,
     compressed, sourceMessages: selected.length, includedMessages: picked.length };
 }
 
