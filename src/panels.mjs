@@ -23,7 +23,10 @@ export class Panels {
       const env={...process.env,TERM:"xterm-256color",COLORTERM:"truecolor"};
       delete env.ELECTRON_RUN_AS_NODE;
       const shell=win?windowsPowerShell:process.env.SHELL||"/bin/sh";
-      const pty=require(require.resolve("@lydell/node-pty").replace(/app\.asar([\\/])/, "app.asar.unpacked$1")).spawn(shell,win?["-NoLogo"]:[],{name:"xterm-256color",cols:w,rows:h,cwd,env});
+      // Unix node-pty resolves its own spawn-helper from app.asar. Resolving
+      // its entry in .unpacked too would apply the path rewrite twice on macOS.
+      const entry=require.resolve("@lydell/node-pty");
+      const pty=require(win?entry.replace(/app\.asar([\\/])/, "app.asar.unpacked$1"):entry).spawn(shell,win?["-NoLogo"]:[],{name:"xterm-256color",cols:w,rows:h,cwd,env});
       this.terminals.set(termId,{cwd,pty});
       pty.onData(text=>this.publish("pty",{id:termId,text}));
       pty.onExit(({exitCode})=>{this.terminals.delete(termId);this.publish("pty",{id:termId,exitCode});});

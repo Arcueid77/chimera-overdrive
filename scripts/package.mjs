@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, writeFile, copyFile, access } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readFile, writeFile, copyFile, access } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -38,6 +38,8 @@ if(process.argv.includes("--archive")){
   await mkdir(dir,{recursive:true});
   const prefix=path.join(dir,"Chimera-Overdrive-"+pkg.version+"-"+platform+"-"+arch);
   if(mac){
+    const helper=path.join(resources,"app.asar.unpacked","node_modules","@lydell","node-pty-darwin-"+arch,"prebuilds","darwin-"+arch,"spawn-helper");
+    await chmod(helper,0o755);
     run("codesign",["--force","--deep","--sign","-",bundle]);
     run("codesign",["--verify","--deep","--strict",bundle]);
     run("ditto",["-c","-k","--keepParent",bundle,prefix+".zip"]);
