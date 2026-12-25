@@ -4,6 +4,7 @@ import { readFile,stat,writeFile } from "node:fs/promises";
 import path from "node:path";
 import { git, isolate, projectOperation } from "./repository.mjs";
 import { manage } from "./extensions.mjs";
+import { Team } from "./team.mjs";
 import { Panels } from "./panels.mjs";
 import { Preferences, ccSwitchEntries, importCcSwitch } from "./preferences.mjs";
 import { Workbench } from "./workbench.mjs";
@@ -18,6 +19,7 @@ const panels = new Panels(()=>window,publish);
 let window;
 let tray;
 let workbench;
+let team;
 let preferences;
 let quitting = false;
 let confirmingQuit = false;
@@ -28,6 +30,7 @@ if (process.env.AGENT_WORKBENCH_USER_DATA) app.setPath("userData", process.env.A
 if (process.platform === "win32") app.setAppUserModelId("Local.AgentWorkbench");
 
 function publish(kind, payload) {
+  if(kind==="run") team?.event(payload);
   if (window && !window.isDestroyed()) window.webContents.send("workbench:event", { kind, payload });
   if (tray && kind === "run") {
     const count = workbench?.runningCount || 0;
@@ -203,6 +206,7 @@ function bindActions() {
     }
     const cwd = workbench.knownProject(data.cwd);
     if (["skills","extensions","extensionAdd","extensionRemove","extensionTest","extensionToggle","diagnose","pricing"].includes(data.action))return manage(workbench,cwd,data,confirm);
+    if(data.action.startsWith("team"))return team.run(cwd,data,confirm);
     if (data.action==="isolate"){
       const item=await isolate(cwd,path.join(app.getPath("userData"),"worktrees"),data.head||"HEAD");
       await preferences.addFolder(item.cwd);
@@ -334,6 +338,8 @@ async function boot() {
   preferences = new Preferences(path.join(app.getPath("userData"), "workbench.json"), safeStorage);
   await preferences.load();
   workbench = new Workbench(preferences, publish, app.getVersion());
+  team=new Team(workbench);
+  team.startClock();
   applyAppearance();
   bindActions();
   Menu.setApplicationMenu(null);
@@ -358,6 +364,7 @@ if (!app.requestSingleInstanceLock()) {
   app.on("activate", () => { if (workbench) present(); });
   app.on("before-quit", () => {
     quitting = true;
+    team?.close();
     workbench?.stopDiscovery();
     workbench?.stopAll();
     tray?.destroy();
