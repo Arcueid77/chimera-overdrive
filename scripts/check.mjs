@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdir, mkdtemp, readdir, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -302,7 +302,8 @@ assert.equal(await (await import("node:fs/promises")).readFile(path.join(gitFold
 await assert.rejects(changeStore.restore("session", "turn", "working.txt"), /又发生了变化/);
 const createdTree = path.join(testDirectory, "detached-worktree");
 await mkdir(createdTree);
-assert.equal(await makeDetachedWorktree(gitFolder, createdTree), createdTree);
+// The helper returns a canonical path. Temp folders may use /var or a Windows 8.3 alias.
+assert.equal(await makeDetachedWorktree(gitFolder, createdTree), await realpath(createdTree));
 assert.equal(spawnSync("git", ["symbolic-ref", "-q", "HEAD"], { cwd: createdTree }).status, 1);
 changeStore.close();
 process.stdout.write("Native history, indexed search, export, recovery, attachments, model controls, context-aware forks, and turn diffs passed.\n");
